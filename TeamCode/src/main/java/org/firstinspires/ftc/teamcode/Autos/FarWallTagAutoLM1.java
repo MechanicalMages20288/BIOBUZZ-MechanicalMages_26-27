@@ -51,6 +51,11 @@ import org.firstinspires.ftc.teamcode.Java.Shooter.LauncherVoltageComp;
  *              (If no tags by SHOOT_ANYWAY_SECONDS: same, but without the delay.)
  *   3. PARK    drive to our loading zone.
  *
+ * FLOWER VERSION (Red/BlueFarWallFlowerAutoLM1, flowerAfterPreloads() = true): after the
+ * preloads, if at least FLOWER_TRIP_SECONDS_NEEDED are left, it intakes from the flower near
+ * the far wall (same flower steps and positions as PedroAutoLM1's top flower), drives back to
+ * the start spot, shoots again (same speed, no turning), then parks.
+ *
  * Final limit: with PedroAutoLM1.PARK_AT_SECONDS_LEFT (2 s) left it stops waiting / shooting
  * and parks.
  */
@@ -101,7 +106,27 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
     // Short slide along the wall, no turning.
     public static double[] PARK = {13, 115};
 
-    private enum State { WAIT_FOR_TAGS, SHOOT, PARK, DONE }
+    // ---------- Flower trip (flower version only) ----------
+    // Only go for the flower if at least this much time is left after the preloads.
+    public static double FLOWER_TRIP_SECONDS_NEEDED = 12;
+    // Flower positions, slow push, waits and back-out come from PedroAutoLM1 (top flower).
+
+    private enum State { WAIT_FOR_TAGS, SHOOT, FLOWER, PARK, DONE }
+
+    // Flower trip sub-steps, in order.
+    private static final String[] FLOWER_STEPS = {"drive to flower", "lower flower servo", "drive in (intake)",
+            "slow push", "intake wait", "back up", "raise flower servo", "back to shot spot"};
+    private int flowerStep = 0;
+    private boolean flowerDone = false;
+    private Pose pushStart;
+
+    /*
+     * false (Red/BlueFarWallAutoLM1): preloads then park.
+     * true (Red/BlueFarWallFlowerAutoLM1): preloads, flower near the far wall, shoot again, park.
+     */
+    protected boolean flowerAfterPreloads() {
+        return false;
+    }
 
     private Follower follower;
     private Limelight3A limelight;
@@ -202,9 +227,10 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         double transferPower = 0;
         boolean firing = false;
 
-        // Final limit: 2 s left and still waiting or shooting -> go park now.
-        if ((state == State.WAIT_FOR_TAGS || state == State.SHOOT)
+        // Final limit: 2 s left and still waiting, shooting or on the flower trip -> go park now.
+        if ((state == State.WAIT_FOR_TAGS || state == State.SHOOT || state == State.FLOWER)
                 && PedroAutoLM1.AUTO_SECONDS - autoTimer.seconds() <= PedroAutoLM1.PARK_AT_SECONDS_LEFT) {
+            flowerServo.setPosition(BasicTeleopLM1.FLOWER_UP_POSITION);
             shootReason += shootReason.isEmpty() ? "2 s left: parking" : " | 2 s left: parking";
             parkLeg = 0;
             enter(State.PARK);
@@ -249,9 +275,40 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
                     transferPower = TRANSFER_FEED_POWER;
                     firing = true;
                     if (stateTimer.seconds() > FEED_SECONDS) {
-                        parkLeg = 0;
-                        enter(State.PARK);
-                        startParkLeg();
+                        double timeLeft = PedroAutoLM1.AUTO_SECONDS - autoTimer.seconds();
+                        if (flowerAfterPreloads() && !flowerDone && timeLeft >= FLOWER_TRIP_SECONDS_NEEDED) {
+                            enter(State.FLOWER);
+                            flowerStep = 0;
+                            startFlowerStep();
+                        } else {
+                            if (flowerAfterPreloads() && !flowerDone) {
+                                shootReason += String.format(" | %.0f s left: skipped flower", timeLeft);
+                            }
+                            parkLeg = 0;
+                            enter(State.PARK);
+                            startParkLeg();
+                        }
+                    }
+                }
+                break;
+
+            case FLOWER:
+                // Intake runs from lowering the servo until it's raised again.
+                if (flowerStep >= 1 && flowerStep <= 6) {
+                    intakePower = PedroAutoLM1.INTAKE_POWER;
+                }
+                transferPower = PedroAutoLM1.TRANSFER_HOLD_POWER;
+                if (flowerStepDone()) {
+                    flowerStep++;
+                    if (flowerStep < FLOWER_STEPS.length) {
+                        startFlowerStep();
+                    } else {
+                        // Back at the start spot: shoot the flower balls the same way, then park.
+                        flowerDone = true;
+                        follower.hold(startPose);
+                        shootReason += " | flower done, shooting";
+                        shotDelay = 0;
+                        enter(State.SHOOT);
                     }
                 }
                 break;
@@ -275,7 +332,8 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         }
 
         // Flywheel spins the whole auto until parking, so it's ready the moment the tags appear.
-        double flywheel = (state == State.WAIT_FOR_TAGS || state == State.SHOOT) ? shotVelocity : 0;
+        double flywheel = (state == State.WAIT_FOR_TAGS || state == State.SHOOT || state == State.FLOWER)
+                ? shotVelocity : 0;
         launcherVoltage.update();
         launcher.setVelocity(fireFeedforward.command((int) Math.round(flywheel), launcher.getVelocity(), firing));
         intake.setPower(intakePower);
@@ -295,6 +353,9 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
             telemetry.addData("Shooting", feeding ? "FEEDING"
                     : delayLeft > 0 ? String.format("waiting %.1f s after tags", delayLeft)
                     : "waiting for flywheel to be fully at speed");
+        }
+        if (state == State.FLOWER) {
+            telemetry.addData("Flower", "%d/%d  %s", flowerStep + 1, FLOWER_STEPS.length, FLOWER_STEPS[flowerStep]);
         }
         telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheel, launcher.getVelocity());
         telemetry.addData("Pose", "x %.1f, y %.1f, heading %.0f deg", p.x(), p.y(), Math.toDegrees(p.heading()));
@@ -332,6 +393,77 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         stateTimer.reset();
         feeding = false;
         wasAtSpeed = false;
+    }
+
+    // ---------- Flower trip ----------
+
+    // Red-side flower points from PedroAutoLM1, put on this alliance's side.
+    private Pose flowerPose(double[] p) {
+        return toAlliance(new Pose(p[0], p[1], Math.toRadians(p[2])));
+    }
+
+    private void startFlowerStep() {
+        stateTimer.reset();
+        Pose intakeSpot = flowerPose(PedroAutoLM1.FLOWER_INTAKE);
+        switch (flowerStep) {
+            case 0:
+                driveTo(flowerPose(PedroAutoLM1.FLOWER_APPROACH));
+                break;
+            case 1:
+                flowerServo.setPosition(BasicTeleopLM1.FLOWER_DOWN_POSITION);
+                break;
+            case 2:
+                driveTo(intakeSpot);
+                break;
+            case 3:
+                pushStart = follower.pose();
+                follower.manual(PedroAutoLM1.FLOWER_SLOW_POWER, 0, 0);
+                break;
+            case 4:
+                follower.hold(follower.pose());
+                break;
+            case 5: {
+                // Back out FLOWER_BACK_UP_IN from the push end, straight back along the heading.
+                double h = intakeSpot.heading();
+                double net = PedroAutoLM1.FLOWER_SLOW_PUSH_IN - PedroAutoLM1.FLOWER_BACK_UP_IN;
+                driveTo(new Pose(intakeSpot.x() + net * Math.cos(h), intakeSpot.y() + net * Math.sin(h), h));
+                break;
+            }
+            case 6:
+                flowerServo.setPosition(BasicTeleopLM1.FLOWER_UP_POSITION);
+                break;
+            case 7:
+                driveTo(startPose);
+                break;
+        }
+    }
+
+    private boolean flowerStepDone() {
+        double t = stateTimer.seconds();
+        switch (flowerStep) {
+            case 1:
+                return t > PedroAutoLM1.FLOWER_LOWER_SECONDS;
+            case 3:
+                follower.manual(PedroAutoLM1.FLOWER_SLOW_POWER, 0, 0);
+                return follower.pose().distance(pushStart) >= PedroAutoLM1.FLOWER_SLOW_PUSH_IN
+                        || t > PedroAutoLM1.FLOWER_SLOW_TIMEOUT;
+            case 4:
+                return t > PedroAutoLM1.FLOWER_INTAKE_WAIT_SECONDS;
+            case 6:
+                return t > PedroAutoLM1.FLOWER_SERVO_SECONDS;
+            default: // drives
+                boolean arrived = follower.atParametricEnd() && follower.distanceToEndpoint() < AT_END_INCHES;
+                return arrived || t > DRIVE_TIMEOUT;
+        }
+    }
+
+    // Straight line to `to`, turning the short way to its heading.
+    private void driveTo(Pose to) {
+        Pose from = follower.pose();
+        double turn = to.heading() - from.heading();
+        while (turn > Math.PI) turn -= 2 * Math.PI;
+        while (turn < -Math.PI) turn += 2 * Math.PI;
+        follower.follow(line(from, to).linear(from.heading(), from.heading() + turn));
     }
 
     // Drive the next park leg in a straight line without turning.
