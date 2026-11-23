@@ -28,7 +28,7 @@ public class LauncherVoltageComp {
     public static double P = 40, I = 0, D = 0, BASE_F = 14.4;
 
     // Battery voltage BASE_F was tuned at. At this voltage F is unchanged.
-    public static double NOMINAL_VOLTAGE = 13.0;
+    public static double NOMINAL_VOLTAGE = 12.8;
 
     // Keep the scaled F within these limits (protects against a bad voltage reading).
     public static double MIN_SCALE = 0.85, MAX_SCALE = 1.30;
@@ -88,6 +88,22 @@ public class LauncherVoltageComp {
 
     public double voltage() {
         return voltage;
+    }
+
+    /*
+     * One-line status for telemetry, e.g. "ON  12.41 V -> F 15.06 (x1.05)". Shows OFF with the
+     * reason if compensation isn't active, so a missing battery reading is obvious.
+     */
+    public String status() {
+        if (!ENABLED) {
+            return String.format("OFF (disabled) -> F %.2f", appliedF);
+        }
+        if (Double.isNaN(voltage) || voltage <= 1) {
+            return String.format("OFF (no battery reading) -> F %.2f", appliedF);
+        }
+        double scale = appliedF / BASE_F;
+        boolean limited = NOMINAL_VOLTAGE / voltage > MAX_SCALE || NOMINAL_VOLTAGE / voltage < MIN_SCALE;
+        return String.format("ON  %.2f V -> F %.2f (x%.2f)%s", voltage, appliedF, scale, limited ? " LIMITED" : "");
     }
 
     public double f() {

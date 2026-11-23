@@ -111,7 +111,7 @@ public class BasicTeleopLM1 extends OpMode {
 
     // When not firing or outtaking, the transfer turns slowly BACKWARD so balls can't slip
     // through to the flywheel (same as the auto). Negative = backward.
-    public static double TRANSFER_HOLD_POWER = -0.1;
+    public static double TRANSFER_HOLD_POWER = 0; // slow reverse hold turned off (was -0.1)
 
     // Intake power while firing, so the intake also pushes balls up into the transfer.
     public final double INTAKE_FIRE_POWER = 1;
@@ -158,8 +158,8 @@ public class BasicTeleopLM1 extends OpMode {
      * The name must match the robot configuration.
      */
     public static String FLOWER_SERVO_NAME = "servo";
-    public static double FLOWER_UP_POSITION = 0.31;
-    public static double FLOWER_DOWN_POSITION = 0.86;
+    public static double FLOWER_UP_POSITION = 0.81;
+    public static double FLOWER_DOWN_POSITION = 0.13;
     boolean flowerDown = false;
     boolean xWasDown = false;
 
@@ -349,7 +349,7 @@ public class BasicTeleopLM1 extends OpMode {
         telemetry.addData("Shooter", launcherAtSpeed ? "READY TO FIRE" : "NOT READY");
         telemetry.addData("Target velocity", "%d ticks/s", flywheelTarget());
         telemetry.addData("Actual velocity", "%.0f ticks/s", launcher.getVelocity());
-        telemetry.addData("Battery", "%.2f V  (launcher F %.2f)", launcherVoltage.voltage(), launcherVoltage.f());
+        telemetry.addData("Voltage comp", launcherVoltage.status());
         telemetry.addData("Fire boost", fireFeedforward.boosting()
                         ? String.format("ON +%.0f ticks/s", fireFeedforward.boost()) : "off");
         if (!Double.isNaN(fireFeedforward.lowestLastBurst())) {
@@ -481,8 +481,11 @@ public class BasicTeleopLM1 extends OpMode {
      * the D-pad-controlled value. AimTeleopLM1 overrides this with distance-based auto speed.
      */
     protected int flywheelTarget() {
-        return launcherTargetVelocity;
+        return Math.max(0, launcherTargetVelocity + TELEOP_SHOT_TRIM_TPS);
     }
+
+    // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -25 = 25 slower.
+    public static int TELEOP_SHOT_TRIM_TPS = -25;
 
     // Change the flywheel target, kept between 0 and the max.
     void changeLauncherTarget(int amount) {

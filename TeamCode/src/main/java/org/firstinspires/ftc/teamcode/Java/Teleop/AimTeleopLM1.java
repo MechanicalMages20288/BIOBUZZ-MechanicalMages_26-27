@@ -291,10 +291,10 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     @Override
     protected int flywheelTarget() {
         if (!autoSpeed || currentPose() == null) {
-            return launcherTargetVelocity;
+            return super.flywheelTarget(); // manual speed, with the teleop blanket trim
         }
         int trim = launcherTargetVelocity - LAUNCHER_DEFAULT_VELOCITY;
-        int target = FlywheelSpeedModel.velocityForDistance(distanceToCell) + trim;
+        int target = FlywheelSpeedModel.velocityForDistance(distanceToCell) + trim + TELEOP_SHOT_TRIM_TPS;
         return Math.max(0, Math.min(LAUNCHER_MAX_VELOCITY, target));
     }
 

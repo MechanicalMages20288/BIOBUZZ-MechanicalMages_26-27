@@ -30,7 +30,7 @@ public class FireFeedforward {
     public static double RECOVERY_GAIN = 2.0;
 
     // A speed drop this big (ticks/s) while firing counts as "ball 1 has left".
-    public static double SHOT_DETECT_DROP = 60;
+    public static double SHOT_DETECT_DROP = 75;
 
     // Never boost the target by more than this.
     public static double MAX_BOOST = 900;

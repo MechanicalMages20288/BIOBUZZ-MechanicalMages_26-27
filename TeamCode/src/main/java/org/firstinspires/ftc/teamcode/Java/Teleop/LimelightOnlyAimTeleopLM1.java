@@ -6,32 +6,28 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.Java.Field.LimelightFieldLocalizer;
 
 /*
- * Shared code for LimelightOnlyTeleopRedLM1 / LimelightOnlyTeleopBlueLM1.
+ * Shared code for LimelightOnlyTeleopRedLM1 / LimelightOnlyTeleopBlueLM1 (the main teleop).
  *
  * Same controls and features as the other LM1 teleops (tap-A auto-aim, X cell override, auto
- * flywheel speed, fire feedforward), but the position comes ONLY from the Limelight. The
- * Pinpoint is never opened or read.
+ * flywheel speed, fire feedforward).
  *
- * WHEN THE TAGS ARE LOST
- *   0 to HOLD_SECONDS (1.5 s)  the last Limelight position is held. Auto speed keeps using it.
- *                              Auto-aim stops (it can't steer by a frozen heading).
- *   after HOLD_SECONDS         NO POSITION: auto-aim does nothing and the flywheel uses the
- *                              manual D-pad speed until the tags are seen again.
+ * POSITION
+ *   - The Pinpoint odometry runs the whole time.
+ *   - Every NEW Limelight reading that passes the checks below RELOCALIZES the odometry: the
+ *     odometry position is set straight to the Limelight's (no blending).
+ *   - In between tag sightings the odometry carries the position, so the auto flywheel speed
+ *     always has a distance to work from (it falls back to odometry when no tags are seen).
  *
- * NOT AVAILABLE (they need odometry to carry the position):
- *   - D-pad left/right corner relocalization: does nothing here.
- *   - Position handoff from the auto: the position starts from the first tag sighting instead.
+ * AUTO-AIM (tap A) still only steers by the Limelight: it needs a tag reading from the last
+ * AIM_MAX_AGE_SECONDS (0.5 s). If the tags are lost for longer mid-turn, the turn stops.
  *
- * Readings are only rejected if the tags are too far away, or if one frame jumps far from the
- * last good reading (a bad frame). There's no odometry, so there's no "moving too fast" check.
+ * Readings are rejected if the tags are too far away, or if one frame jumps far from the last
+ * good Limelight reading (a bad frame).
  */
 public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
 
-    // Keep the last Limelight position this long after the tags are lost.
-    public static double HOLD_SECONDS = 1.5;
-
-    // Auto-aim only steers by a reading at most this old (seconds).
-    public static double AIM_MAX_AGE_SECONDS = 0.25;
+    // Auto-aim only steers by a Limelight reading at most this old (seconds).
+    public static double AIM_MAX_AGE_SECONDS = 0.5;
 
     // Reject a single reading that jumps this far from the last good one (within JUMP_WINDOW).
     public static double JUMP_REJECT_IN = 18;
@@ -39,15 +35,17 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
     public static double JUMP_WINDOW_SECONDS = 0.3;
 
     private LimelightFieldLocalizer limelight;
-    private Pose lastGood = null;
+    private Pose lastGood = null;      // last accepted Limelight reading
+    private Pose lastReading = null;   // last reading seen (to skip repeats of the same frame)
     private final ElapsedTime sinceGood = new ElapsedTime();
     private String status = "no tags seen yet";
     private int usedCount = 0;
     private int rejectedCount = 0;
 
+    // Odometry (Pinpoint) is used here: it carries the position between tag sightings.
     @Override
     protected boolean usePinpoint() {
-        return false;
+        return true;
     }
 
     @Override
@@ -64,18 +62,35 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
                 limelight.isConnected() ? "connected" : "NOT CONNECTED",
                 limelight.pipelineUploaded() ? "uploaded" : "not uploaded (using saved)");
         Pose p = currentPose();
-        telemetry.addData("Position", p == null ? "NO POSITION (point the back at the hive)"
-                : String.format("x %.1f, y %.1f, heading %.0f deg", p.x(), p.y(), Math.toDegrees(p.heading())));
+        telemetry.addData("Position", "x %.1f, y %.1f, heading %.0f deg  (%s)", p.x(), p.y(),
+                Math.toDegrees(p.heading()), lastGood != null ? "from Limelight" : "start spot, no tags yet");
         telemetry.update();
     }
 
     @Override
+    public void start() {
+        super.start();
+        // AimTeleopLM1 set the start spot; if the Limelight already sees tags, use that instead.
+        if (lastGood != null && sinceGood.seconds() <= AIM_MAX_AGE_SECONDS) {
+            localizer.setPose(lastGood);
+        }
+    }
+
+    @Override
     protected void updatePose() {
+        localizer.update();
+
         Pose reading = limelight.readPose();
         if (reading == null) {
             status = limelight.tagCount() == 0 ? "no tags in view" : "old frame";
             return;
         }
+        // The same Limelight frame comes back every loop until a new one arrives: only use new ones.
+        if (lastReading != null && reading.x() == lastReading.x() && reading.y() == lastReading.y()
+                && reading.heading() == lastReading.heading()) {
+            return;
+        }
+        lastReading = reading;
         if (limelight.tagDistanceIn() > LimelightFieldLocalizer.MAX_TAG_DISTANCE_IN) {
             reject(String.format("tags too far (%.0f in)", limelight.tagDistanceIn()));
             return;
@@ -92,6 +107,8 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
         sinceGood.reset();
         usedCount++;
         status = "tracking";
+        // Relocalize: odometry jumps straight to the Limelight's position.
+        localizer.setPose(reading);
     }
 
     private void reject(String reason) {
@@ -99,20 +116,13 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
         status = "ignored: " + reason;
     }
 
-    // Last good Limelight position, or null if none within HOLD_SECONDS.
+    // Always the odometry position (kept relocalized by the Limelight).
     @Override
     protected Pose currentPose() {
-        if (lastGood == null || sinceGood.seconds() > HOLD_SECONDS) {
-            return null;
-        }
-        return lastGood;
+        return localizer.pose();
     }
 
-    // No odometry to carry a manually set position, so the corner buttons / auto handoff do nothing.
-    @Override
-    protected void setRobotPose(Pose pose) {
-    }
-
+    // Aim only with a fresh Limelight reading.
     @Override
     protected boolean poseGoodForAiming() {
         return lastGood != null && sinceGood.seconds() <= AIM_MAX_AGE_SECONDS;
@@ -123,13 +133,12 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
         telemetry.addLine();
         String source;
         if (lastGood == null) {
-            source = "NO POSITION - no tags seen yet, point the back at the hive";
+            source = "ODOMETRY ONLY - no tags seen yet (aim needs tags; speed uses odometry)";
         } else if (sinceGood.seconds() <= AIM_MAX_AGE_SECONDS) {
-            source = "LIMELIGHT";
-        } else if (sinceGood.seconds() <= HOLD_SECONDS) {
-            source = String.format("LIMELIGHT (holding last position, tags lost %.1f s ago)", sinceGood.seconds());
+            source = "LIMELIGHT (odometry relocalized)";
         } else {
-            source = String.format("NO POSITION - tags lost %.0f s ago (manual speed, no aim)", sinceGood.seconds());
+            source = String.format("ODOMETRY - last tags %.1f s ago (aim needs tags; speed uses odometry)",
+                    sinceGood.seconds());
         }
         telemetry.addData("Position source", source);
         telemetry.addData("Limelight", "%s  (%d tag%s, %.0f in)", status,

@@ -91,6 +91,40 @@ public final class FlywheelSpeedModel {
      * Too close to reach the cell at this angle -> MAX_VELOCITY.
      */
     public static int velocityForDistance(double distanceIn) {
+        double velocity = rawVelocity(distanceIn);
+
+        /*
+         * Fit to the auto's preload shot (it scores reliably): beyond the flat zone, the speed is
+         * nudged so the model gives exactly AUTO_ANCHOR_VELOCITY at AUTO_ANCHOR_DISTANCE_IN. The
+         * correction ramps in from 0 at the zone edge to full at the anchor, then stays at that
+         * factor farther out, so there's no jump anywhere.
+         */
+        if (distanceIn > FLAT_ZONE_MAX_IN && AUTO_ANCHOR_DISTANCE_IN > FLAT_ZONE_MAX_IN) {
+            double rawAtAnchor = rawVelocity(AUTO_ANCHOR_DISTANCE_IN);
+            if (!Double.isNaN(rawAtAnchor) && rawAtAnchor > 0) {
+                double factor = (AUTO_ANCHOR_VELOCITY - BLANKET_TRIM_TPS) / rawAtAnchor;
+                double t = Math.min(1, (distanceIn - FLAT_ZONE_MAX_IN) / (AUTO_ANCHOR_DISTANCE_IN - FLAT_ZONE_MAX_IN));
+                velocity *= 1 + (factor - 1) * t;
+            }
+        }
+
+        velocity += BLANKET_TRIM_TPS;
+        velocity = Math.max(MIN_VELOCITY, Math.min(MAX_VELOCITY, velocity));
+        return (int) Math.round(velocity);
+    }
+
+    /*
+     * Auto preload shot used to fit the model: PedroAutoLM1 shoots from START (58, 12) at the red
+     * audience-side cell (58.55, 60.93), 48.9 in robot center to cell, at a target of 1530
+     * ticks/s (PedroAutoLM1.SHOT_VELOCITY), F 14.4 with voltage compensation, 390 fire
+     * feedforward. Teleop now uses the same F, feedforward and voltage compensation.
+     * AUTO_ANCHOR_VELOCITY is the final target (after BLANKET_TRIM_TPS).
+     */
+    public static double AUTO_ANCHOR_DISTANCE_IN = 48.93;
+    public static double AUTO_ANCHOR_VELOCITY = 1530;
+
+    // The model before the auto fit and the blanket trim.
+    private static double rawVelocity(double distanceIn) {
         double velocity;
         if (distanceIn >= FLAT_ZONE_MIN_IN && distanceIn <= FLAT_ZONE_MAX_IN) {
             // Inside the tested zone: use the tested speed.
@@ -106,9 +140,7 @@ public final class FlywheelSpeedModel {
                 velocity = CALIBRATION_VELOCITY * needed / atEdge * SPEED_MULTIPLIER;
             }
         }
-        velocity += BLANKET_TRIM_TPS;
-        velocity = Math.max(MIN_VELOCITY, Math.min(MAX_VELOCITY, velocity));
-        return (int) Math.round(velocity);
+        return velocity;
     }
 
     /*

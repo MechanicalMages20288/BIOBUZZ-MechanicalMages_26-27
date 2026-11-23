@@ -91,8 +91,11 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
     // ---------- Shooter ----------
     // 0 = pick the speed from the distance to the cell (FlywheelSpeedModel). Otherwise a fixed speed.
     public static double SHOT_VELOCITY_OVERRIDE = 0;
+    // true = shoot at PedroAutoLM1.SHOT_VELOCITY (1530), the same speed as the other autos,
+    // so tuning that one number tunes this auto too. false = use the override / model below.
+    public static boolean USE_PEDRO_SHOT_VELOCITY = true;
     // Added to the distance-based speed (all autos shoot 50 ticks/s slower).
-    public static double MODEL_SPEED_TRIM = -50;
+    public static double MODEL_SPEED_TRIM = -60;
     public static double LAUNCHER_TOLERANCE = 50;
     public static double INTAKE_FIRE_POWER = 1;
     public static double TRANSFER_FEED_POWER = 1;
@@ -110,6 +113,8 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
     // Only go for the flower if at least this much time is left after the preloads.
     public static double FLOWER_TRIP_SECONDS_NEEDED = 12;
     // Flower positions, slow push, waits and back-out come from PedroAutoLM1 (top flower).
+    // This auto only: drive in this much less deep than PedroAutoLM1.FLOWER_INTAKE (went too far).
+    public static double FLOWER_DEPTH_TRIM_IN = -1.5;
 
     private enum State { WAIT_FOR_TAGS, SHOOT, FLOWER, PARK, DONE }
 
@@ -119,6 +124,11 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
     private int flowerStep = 0;
     private boolean flowerDone = false;
     private Pose pushStart;
+    private final ElapsedTime servoTimer = new ElapsedTime();
+
+    private static boolean servoWhileDriving() {
+        return PedroAutoLM1.TIME_SAVERS && PedroAutoLM1.MOVE_SERVO_WHILE_DRIVING;
+    }
 
     /*
      * false (Red/BlueFarWallAutoLM1): preloads then park.
@@ -187,7 +197,8 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         // Start against that wall, lined up with the cell's x.
         Pose wallSpot = toAlliance(new Pose(0, START_Y, Math.toRadians(START_HEADING_DEG)));
         startPose = new Pose(cell.x(), wallSpot.y(), wallSpot.heading());
-        shotVelocity = SHOT_VELOCITY_OVERRIDE > 0
+        shotVelocity = USE_PEDRO_SHOT_VELOCITY ? PedroAutoLM1.SHOT_VELOCITY
+                : SHOT_VELOCITY_OVERRIDE > 0
                 ? SHOT_VELOCITY_OVERRIDE
                 : FlywheelSpeedModel.velocityForDistance(startPose.distance(cell)) + MODEL_SPEED_TRIM;
 
@@ -224,7 +235,8 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         checkTags();
 
         double intakePower = 0;
-        double transferPower = 0;
+        // Slow reverse hold after the preloads (same as the other autos); off before them.
+        double transferPower = (flowerDone || state == State.FLOWER) ? PedroAutoLM1.TRANSFER_HOLD_POWER : 0;
         boolean firing = false;
 
         // Final limit: 2 s left and still waiting, shooting or on the flower trip -> go park now.
@@ -274,7 +286,9 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
                     intakePower = INTAKE_FIRE_POWER;
                     transferPower = TRANSFER_FEED_POWER;
                     firing = true;
-                    if (stateTimer.seconds() > FEED_SECONDS) {
+                    double feed = (PedroAutoLM1.TIME_SAVERS && flowerDone)
+                            ? Math.max(0, FEED_SECONDS - PedroAutoLM1.SHOT_FEED_CUT_SECONDS) : FEED_SECONDS;
+                    if (stateTimer.seconds() > feed) {
                         double timeLeft = PedroAutoLM1.AUTO_SECONDS - autoTimer.seconds();
                         if (flowerAfterPreloads() && !flowerDone && timeLeft >= FLOWER_TRIP_SECONDS_NEEDED) {
                             enter(State.FLOWER);
@@ -294,7 +308,8 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
 
             case FLOWER:
                 // Intake runs from lowering the servo until it's raised again.
-                if (flowerStep >= 1 && flowerStep <= 6) {
+                // ...and on the drive back to the shot spot (step 7), until the flower shot.
+                if (flowerStep >= 1 && (flowerStep <= 6 || PedroAutoLM1.INTAKE_UNTIL_SHOT)) {
                     intakePower = PedroAutoLM1.INTAKE_POWER;
                 }
                 transferPower = PedroAutoLM1.TRANSFER_HOLD_POWER;
@@ -404,13 +419,23 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
 
     private void startFlowerStep() {
         stateTimer.reset();
-        Pose intakeSpot = flowerPose(PedroAutoLM1.FLOWER_INTAKE);
+        Pose top = flowerPose(PedroAutoLM1.FLOWER_INTAKE);
+        // Shifted along the heading by FLOWER_DEPTH_TRIM_IN (negative = stop short of the flower).
+        Pose intakeSpot = new Pose(top.x() + FLOWER_DEPTH_TRIM_IN * Math.cos(top.heading()),
+                top.y() + FLOWER_DEPTH_TRIM_IN * Math.sin(top.heading()), top.heading());
         switch (flowerStep) {
             case 0:
+                if (servoWhileDriving()) {
+                    flowerServo.setPosition(BasicTeleopLM1.FLOWER_DOWN_POSITION);
+                    servoTimer.reset();
+                }
                 driveTo(flowerPose(PedroAutoLM1.FLOWER_APPROACH));
                 break;
             case 1:
-                flowerServo.setPosition(BasicTeleopLM1.FLOWER_DOWN_POSITION);
+                if (!servoWhileDriving()) {
+                    flowerServo.setPosition(BasicTeleopLM1.FLOWER_DOWN_POSITION);
+                    servoTimer.reset();
+                }
                 break;
             case 2:
                 driveTo(intakeSpot);
@@ -425,7 +450,9 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
             case 5: {
                 // Back out FLOWER_BACK_UP_IN from the push end, straight back along the heading.
                 double h = intakeSpot.heading();
-                double net = PedroAutoLM1.FLOWER_SLOW_PUSH_IN - PedroAutoLM1.FLOWER_BACK_UP_IN;
+                double backUp = PedroAutoLM1.FLOWER_BACK_UP_IN
+                        + (PedroAutoLM1.TIME_SAVERS ? PedroAutoLM1.EXTRA_BACK_UP_IN : 0);
+                double net = PedroAutoLM1.FLOWER_SLOW_PUSH_IN - backUp;
                 driveTo(new Pose(intakeSpot.x() + net * Math.cos(h), intakeSpot.y() + net * Math.sin(h), h));
                 break;
             }
@@ -442,15 +469,19 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         double t = stateTimer.seconds();
         switch (flowerStep) {
             case 1:
-                return t > PedroAutoLM1.FLOWER_LOWER_SECONDS;
+                // Only whatever is left of the tip time (lowering started during the drive).
+                return servoTimer.seconds() > PedroAutoLM1.FLOWER_LOWER_SECONDS;
             case 3:
                 follower.manual(PedroAutoLM1.FLOWER_SLOW_POWER, 0, 0);
                 return follower.pose().distance(pushStart) >= PedroAutoLM1.FLOWER_SLOW_PUSH_IN
                         || t > PedroAutoLM1.FLOWER_SLOW_TIMEOUT;
             case 4:
-                return t > PedroAutoLM1.FLOWER_INTAKE_WAIT_SECONDS;
+                return t > (PedroAutoLM1.TIME_SAVERS
+                        ? Math.max(0, PedroAutoLM1.FLOWER_INTAKE_WAIT_SECONDS - PedroAutoLM1.FLOWER_WAIT_CUT_SECONDS)
+                        : PedroAutoLM1.FLOWER_INTAKE_WAIT_SECONDS);
             case 6:
-                return t > PedroAutoLM1.FLOWER_SERVO_SECONDS;
+                // Lift after the back-out; while driving, don't stop for it.
+                return servoWhileDriving() || t > PedroAutoLM1.FLOWER_SERVO_SECONDS;
             default: // drives
                 boolean arrived = follower.atParametricEnd() && follower.distanceToEndpoint() < AT_END_INCHES;
                 return arrived || t > DRIVE_TIMEOUT;

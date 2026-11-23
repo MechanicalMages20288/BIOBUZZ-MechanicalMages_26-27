@@ -66,7 +66,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
             {30, 20},
             {26.1485, 63.593},
             {27.3506, 117.0332},
-            {10, 115},
+            {13, 115}, // 4 in off the wall (18 in wide robot; park must not touch it)
     };
     public static double PARK_HEADING_DEG = -90;
 
@@ -155,7 +155,8 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
 
         double intakePower = 0;
         // Not shooting: transfer turns slowly backward so balls can't slip into the flywheel.
-        double transferPower = PedroAutoLM1.TRANSFER_HOLD_POWER;
+        // No slow reverse before/while shooting the preloads (same as the other autos); hold after.
+        double transferPower = state == State.SHOOT ? 0 : PedroAutoLM1.TRANSFER_HOLD_POWER;
         boolean firing = false;
 
         // Final limit: 2 s left and still shooting -> straight to the loading zone (last leg).

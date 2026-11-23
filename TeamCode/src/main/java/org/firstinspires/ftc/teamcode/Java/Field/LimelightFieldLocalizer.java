@@ -51,6 +51,10 @@ public class LimelightFieldLocalizer {
     public static double HEADING_BLEND = 0.25;
     public static double MIN_WRITE_IN = 0.2;         // skip tiny corrections (saves Pinpoint writes)
     public static double MIN_WRITE_DEG = 0.3;
+    // true: every NEW Limelight reading that passes the checks sets the odometry straight to it
+    // (no blending). Repeats of the same camera frame are skipped so a moving robot isn't
+    // dragged back to an old position. false: the old blend-in behavior.
+    public static boolean SNAP_EVERY_READING = true;
 
     // Hold the last Limelight position this long after losing the tags, before using odometry.
     public static double HOLD_SECONDS = 1.5;
@@ -71,6 +75,8 @@ public class LimelightFieldLocalizer {
     private double turnedSinceFixDeg = 0;
     private boolean holding = false;
     private Pose lastCorrected = null;
+    // Last Limelight reading that was applied (to skip repeats of the same camera frame).
+    private Pose lastAppliedReading = null;
 
     // Latest info, for telemetry.
     private Pose lastReading = null;
@@ -127,6 +133,14 @@ public class LimelightFieldLocalizer {
      * Returns true if a correction was applied.
      */
     public boolean correct(Localizer localizer, double turnRateDegS, double speedInS) {
+        if (SNAP_EVERY_READING) {
+            // Same camera frame as the one already applied: nothing new, odometry carries on.
+            Pose peek = readPose();
+            if (peek != null && lastAppliedReading != null && peek.x() == lastAppliedReading.x()
+                    && peek.y() == lastAppliedReading.y() && peek.heading() == lastAppliedReading.heading()) {
+                return false;
+            }
+        }
         boolean fixed = applyReading(localizer, turnRateDegS, speedInS);
         if (fixed) {
             heldPose = lastCorrected;
@@ -186,8 +200,8 @@ public class LimelightFieldLocalizer {
         }
 
         // Snap after a gap (odometry may have drifted), otherwise blend in smoothly.
-        double pBlend = recentFix ? POSITION_BLEND : 1.0;
-        double hBlend = recentFix ? HEADING_BLEND : 1.0;
+        double pBlend = (recentFix && !SNAP_EVERY_READING) ? POSITION_BLEND : 1.0;
+        double hBlend = (recentFix && !SNAP_EVERY_READING) ? HEADING_BLEND : 1.0;
         Pose corrected = new Pose(
                 current.x() + pBlend * (reading.x() - current.x()),
                 current.y() + pBlend * (reading.y() - current.y()),
@@ -199,10 +213,11 @@ public class LimelightFieldLocalizer {
             localizer.setPose(corrected);
         }
         lastCorrected = corrected;
+        lastAppliedReading = reading;
         hasFix = true;
         sinceFix.reset();
         acceptedCount++;
-        status = recentFix ? "tracking (blending)" : "fix (snapped)";
+        status = SNAP_EVERY_READING ? "relocalized" : recentFix ? "tracking (blending)" : "fix (snapped)";
         return true;
     }
 
