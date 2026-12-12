@@ -39,6 +39,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FireFeedforward;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.LauncherVoltageComp;
+import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
 
 /*
  * This file includes a teleop (driver-controlled) file for the goBILDA® StarterBot with Mecanum
@@ -70,6 +71,7 @@ public class BasicTeleopLM1 extends OpMode {
     private DcMotor rightBackDrive = null;
     private DcMotorEx launcher = null;
     private LauncherVoltageComp launcherVoltage;
+    private LiveGraphs graphs; // RPM and current graphs on FTC Dashboard
     private DcMotor intake = null;
     private DcMotor transfer = null;
     private Servo flowerServo = null;
@@ -165,6 +167,8 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Whether the launcher is at its target velocity, updated every loop in launch().
     boolean launcherAtSpeed = false;
+    // Launcher speed from its encoder (ticks/s), read once per loop in launch().
+    double launcherActual = 0;
 
 
     /*
@@ -240,6 +244,8 @@ public class BasicTeleopLM1 extends OpMode {
 
         // Launcher PIDF (40, 0, 0, 14.4) with battery voltage compensation on F.
         launcherVoltage = new LauncherVoltageComp(hardwareMap, launcher);
+        graphs = new LiveGraphs(hardwareMap, launcher, "intake", "transfer",
+                "leftFrontDrive", "rightFrontDrive", "leftBackDrive", "rightBackDrive");
 
         /*
          * Pinpoint odometry computer. The name must match the robot configuration.
@@ -347,8 +353,10 @@ public class BasicTeleopLM1 extends OpMode {
          * launcherAtSpeed was just updated inside launch(), so it reflects this loop.
          */
         telemetry.addData("Shooter", launcherAtSpeed ? "READY TO FIRE" : "NOT READY");
-        telemetry.addData("Target velocity", "%d ticks/s", flywheelTarget());
-        telemetry.addData("Actual velocity", "%.0f ticks/s", launcher.getVelocity());
+        telemetry.addData("Target velocity", "%.0f RPM (%d ticks/s)",
+                LiveGraphs.toRpm(flywheelTarget()), flywheelTarget());
+        telemetry.addData("Actual velocity", "%.0f RPM (%.0f ticks/s)",
+                LiveGraphs.toRpm(launcherActual), launcherActual);
         telemetry.addData("Voltage comp", launcherVoltage.status());
         telemetry.addData("Fire boost", fireFeedforward.boosting()
                         ? String.format("ON +%.0f ticks/s", fireFeedforward.boost()) : "off");
@@ -456,7 +464,10 @@ public class BasicTeleopLM1 extends OpMode {
          * While firing, FireFeedforward raises it after the first ball so balls 2-4 don't go short.
          */
         launcherVoltage.update();
-        launcher.setVelocity(fireFeedforward.command(flywheelTarget(), actual, firing));
+        int commanded = fireFeedforward.command(flywheelTarget(), actual, firing);
+        launcher.setVelocity(commanded);
+        launcherActual = actual;
+        graphs.update(flywheelTarget(), commanded, actual);
 
         // Check whether the launcher is at its target velocity (shown on telemetry as ready/not ready).
         launcherAtSpeed = Math.abs(actual - flywheelTarget()) <= LAUNCHER_VELOCITY_TOLERANCE;
