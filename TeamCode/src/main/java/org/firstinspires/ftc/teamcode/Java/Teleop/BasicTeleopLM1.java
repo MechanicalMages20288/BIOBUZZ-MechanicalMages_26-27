@@ -36,7 +36,10 @@ import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
-import org.firstinspires.ftc.teamcode.Java.Shooter.FireFeedforward;
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import org.firstinspires.ftc.teamcode.Java.Dashboard.RobotGraphs;
+import org.firstinspires.ftc.teamcode.Java.Shooter.BallCounter;
+import org.firstinspires.ftc.teamcode.Java.Shooter.HybridFlywheel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.LauncherVoltageComp;
 import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
@@ -71,7 +74,7 @@ public class BasicTeleopLM1 extends OpMode {
     private DcMotor rightBackDrive = null;
     private DcMotorEx launcher = null;
     private LauncherVoltageComp launcherVoltage;
-    private LiveGraphs graphs; // RPM and current graphs on FTC Dashboard
+    protected RobotGraphs graphs; // FTC Dashboard graphs
     private DcMotor intake = null;
     private DcMotor transfer = null;
     private Servo flowerServo = null;
@@ -88,7 +91,7 @@ public class BasicTeleopLM1 extends OpMode {
 
     /*
      * GAMEPAD 2 (operator) CONTROLS
-     *   A (hold)              intake: intake motor only
+     *   A (hold)              intake: intake motor, with the transfer at half speed in reverse
      *   B (hold)              outtake: intake AND transfer in reverse (also clears jams)
      *   Right trigger (hold)  FIRE: intake + transfer together, feeding balls into the flywheel
      *   D-pad right / left    flywheel speed +25 / -25 ticks/s
@@ -111,6 +114,9 @@ public class BasicTeleopLM1 extends OpMode {
     // Transfer power while outtaking with B (opposite of feeding).
     public final double TRANSFER_OUTTAKE_POWER = -TRANSFER_FEED_POWER;
 
+    // Transfer power while intaking with A: half speed backward, so balls stay below the flywheel.
+    public static double TRANSFER_INTAKE_POWER = -0.5;
+
     // When not firing or outtaking, the transfer turns slowly BACKWARD so balls can't slip
     // through to the flywheel (same as the auto). Negative = backward.
     public static double TRANSFER_HOLD_POWER = 0; // slow reverse hold turned off (was -0.1)
@@ -130,16 +136,16 @@ public class BasicTeleopLM1 extends OpMode {
      * no load (2800 ticks/s = 6000 RPM). With the flywheel on it tops out a bit below that.
      */
     final int LAUNCHER_MAX_VELOCITY = 2800;
-    // 1500 = tested good shot from ~29 in (launcher to goal), with F = 14.4. FireFeedforward keeps
+    // 1500 = tested good shot from ~29 in (launcher to goal), with F = 14.4. HybridFlywheel keeps
     // 4-ball bursts even.
     // Plus the blanket trim in FlywheelSpeedModel (-75), so 1425.
     public final int LAUNCHER_DEFAULT_VELOCITY = 1500 + FlywheelSpeedModel.BLANKET_TRIM_TPS;
     public int launcherTargetVelocity = LAUNCHER_DEFAULT_VELOCITY;
 
     // Raises the flywheel target during a burst so balls 2-4 land with ball 1.
-    // Same boost as the auto's first shot; the 0.5 s cutoff (FireFeedforward.BOOST_WINDOW_SECONDS) applies.
+    // Boost used only when HybridFlywheel.ENABLED is false (old control).
     public static double TELEOP_FIRE_FEEDFORWARD = 390;
-    final FireFeedforward fireFeedforward = new FireFeedforward(TELEOP_FIRE_FEEDFORWARD);
+    final HybridFlywheel flywheelControl = new HybridFlywheel(TELEOP_FIRE_FEEDFORWARD);
     public final int LAUNCHER_MIN_VELOCITY = 1000;
 
     // How close (in ticks/s) the launcher must be to the target to count as "at speed".
@@ -167,8 +173,6 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Whether the launcher is at its target velocity, updated every loop in launch().
     boolean launcherAtSpeed = false;
-    // Launcher speed from its encoder (ticks/s), read once per loop in launch().
-    double launcherActual = 0;
 
 
     /*
@@ -205,8 +209,8 @@ public class BasicTeleopLM1 extends OpMode {
         launcher.setDirection(DcMotorSimple.Direction.REVERSE);
         flowerServo = hardwareMap.get(Servo.class, FLOWER_SERVO_NAME);
         transfer = hardwareMap.get(DcMotor.class, "transfer");
-        // Reversed so positive power feeds balls toward the flywheel.
-        transfer.setDirection(DcMotorSimple.Direction.REVERSE);
+        // FORWARD on the new robot (the old one was REVERSE): positive power feeds balls toward the flywheel.
+        transfer.setDirection(DcMotorSimple.Direction.FORWARD);
 
         /*
          * To drive forward, most robots need the motor on one side to be reversed,
@@ -244,8 +248,7 @@ public class BasicTeleopLM1 extends OpMode {
 
         // Launcher PIDF (40, 0, 0, 14.4) with battery voltage compensation on F.
         launcherVoltage = new LauncherVoltageComp(hardwareMap, launcher);
-        graphs = new LiveGraphs(hardwareMap, launcher, "intake", "transfer",
-                "leftFrontDrive", "rightFrontDrive", "leftBackDrive", "rightBackDrive");
+        graphs = new RobotGraphs(hardwareMap);
 
         /*
          * Pinpoint odometry computer. The name must match the robot configuration.
@@ -338,6 +341,8 @@ public class BasicTeleopLM1 extends OpMode {
         dpadDownWasDown = gamepad2.dpad_down;
 
         launch();
+        countBalls();
+        telemetry.addData("Balls (predicted)", ballCounter.status());
 
         // Flower servo: gamepad 2 X toggles up / down.
         if (gamepad2.x && !xWasDown) {
@@ -356,13 +361,12 @@ public class BasicTeleopLM1 extends OpMode {
         telemetry.addData("Target velocity", "%.0f RPM (%d ticks/s)",
                 LiveGraphs.toRpm(flywheelTarget()), flywheelTarget());
         telemetry.addData("Actual velocity", "%.0f RPM (%.0f ticks/s)",
-                LiveGraphs.toRpm(launcherActual), launcherActual);
+                LiveGraphs.toRpm(actual), actual);
         telemetry.addData("Voltage comp", launcherVoltage.status());
-        telemetry.addData("Fire boost", fireFeedforward.boosting()
-                        ? String.format("ON +%.0f ticks/s", fireFeedforward.boost()) : "off");
-        if (!Double.isNaN(fireFeedforward.lowestLastBurst())) {
+        telemetry.addData("Flywheel control", flywheelControl.status());
+        if (!Double.isNaN(flywheelControl.lowestLastBurst())) {
             telemetry.addData("Last burst", "lowest %.0f ticks/s (started at %.0f)",
-                    fireFeedforward.lowestLastBurst(), fireFeedforward.readySpeed());
+                    flywheelControl.lowestLastBurst(), flywheelControl.readySpeed());
         }
 
         intake.setPower(intakePower);
@@ -389,6 +393,29 @@ public class BasicTeleopLM1 extends OpMode {
          */
         telemetry.addData("Motors", "left (%.2f), right (%.2f)", leftFrontPower, rightFrontPower);
 
+        // FTC Dashboard graphs: http://192.168.43.1:8080/dash
+        TelemetryPacket packet = graphs.begin();
+        addGraphs(packet);
+        graphs.send(packet);
+    }
+
+    // Values graphed on FTC Dashboard. The other teleops override this to add theirs.
+    protected void addGraphs(TelemetryPacket packet) {
+        graphs.addFlywheel(packet, flywheelTarget(), commanded, actual, firing, flywheelControl, launcherVoltage);
+        packet.put("Power leftFrontDrive", leftFrontPower);
+        packet.put("Power rightFrontDrive", rightFrontPower);
+        packet.put("Power leftBackDrive", leftBackPower);
+        packet.put("Power rightBackDrive", rightBackPower);
+        packet.put("Power intake", intakePower);
+        packet.put("Power transfer", transferPower);
+        if (BallCounter.ENABLED) {
+            packet.put("Balls predicted", ballCounter.balls());
+            packet.put("Balls amps", ballCounter.amps());
+            if (!Double.isNaN(ballCounter.triggerAmps())) { // not known until A has been held a moment
+                packet.put("Balls trigger amps", ballCounter.triggerAmps());
+            }
+        }
+        packet.put("Flower servo", flowerDown ? FLOWER_DOWN_POSITION : FLOWER_UP_POSITION);
     }
 
     /*
@@ -455,19 +482,41 @@ public class BasicTeleopLM1 extends OpMode {
         rightBackDrive.setPower(rightBackPower);
     }
 
+    // This loop's flywheel numbers, kept for telemetry and the dashboard graphs.
+    private boolean firing = false;
+    private double actual = 0;   // measured speed, ticks/s (read from the hub once per loop)
+    private int commanded = 0;   // speed sent to the motor, ticks/s
+    private double transferPower = 0;
+
+    // Predicts how many balls are in the robot from motor current (see BallCounter).
+    private final BallCounter ballCounter = new BallCounter();
+
+    private void countBalls() {
+        if (!BallCounter.ENABLED) {
+            return;
+        }
+        BallCounter.Action action = firing ? BallCounter.Action.FIRING
+                : gamepad2.b ? BallCounter.Action.OUTTAKING
+                : gamepad2.a ? BallCounter.Action.INTAKING
+                : BallCounter.Action.IDLE;
+        // The current is only needed (and only read from the hub) while intaking.
+        double amps = action == BallCounter.Action.INTAKING
+                ? graphs.readNow(BallCounter.USE_TRANSFER_MOTOR ? "transfer" : "intake") : 0;
+        ballCounter.update(System.nanoTime() / 1e9, action, amps, actual);
+    }
+
     void launch() {
-        boolean firing = gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
-        double actual = launcher.getVelocity();
+        firing = gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
+        actual = launcher.getVelocity();
 
         /*
          * Keep the launcher spinning at the target velocity the whole time teleop is running.
-         * While firing, FireFeedforward raises it after the first ball so balls 2-4 don't go short.
+         * HybridFlywheel gives full power when the wheel is well below target (spin-up, and after
+         * each ball) and lets the PIDF hold it once it's close.
          */
         launcherVoltage.update();
-        int commanded = fireFeedforward.command(flywheelTarget(), actual, firing);
+        commanded = flywheelControl.command(flywheelTarget(), actual, firing);
         launcher.setVelocity(commanded);
-        launcherActual = actual;
-        graphs.update(flywheelTarget(), commanded, actual);
 
         // Check whether the launcher is at its target velocity (shown on telemetry as ready/not ready).
         launcherAtSpeed = Math.abs(actual - flywheelTarget()) <= LAUNCHER_VELOCITY_TOLERANCE;
@@ -477,14 +526,17 @@ public class BasicTeleopLM1 extends OpMode {
          * into the flywheel. This overrides A/B for the intake while held.
          */
         if (firing) {
-            transfer.setPower(TRANSFER_FEED_POWER);
+            transferPower = TRANSFER_FEED_POWER;
             intakePower = INTAKE_FIRE_POWER;
         } else if (gamepad2.b) {
             // Outtake: run the transfer backward too, pushing balls back out (clears jams).
-            transfer.setPower(TRANSFER_OUTTAKE_POWER);
+            transferPower = TRANSFER_OUTTAKE_POWER;
+        } else if (gamepad2.a) {
+            transferPower = TRANSFER_INTAKE_POWER;
         } else {
-            transfer.setPower(TRANSFER_HOLD_POWER);
+            transferPower = TRANSFER_HOLD_POWER;
         }
+        transfer.setPower(transferPower);
     }
 
     /*

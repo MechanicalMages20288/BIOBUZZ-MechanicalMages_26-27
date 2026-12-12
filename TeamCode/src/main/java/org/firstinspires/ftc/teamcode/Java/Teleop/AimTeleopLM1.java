@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.Java.Teleop;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.math.Pose;
 import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
@@ -200,6 +201,15 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         }
 
         extraTelemetry();
+    }
+
+    @Override
+    protected void addGraphs(TelemetryPacket packet) {
+        super.addGraphs(packet);
+        graphs.addPose(packet, currentPose());
+        packet.put("Aim distance to cell in", distanceToCell);
+        packet.put("Aim heading error deg", Math.toDegrees(headingErrorRad));
+        packet.put("Aim turning (0/1)", aiming ? 1 : 0);
     }
 
     private void handleDriverButtons() {

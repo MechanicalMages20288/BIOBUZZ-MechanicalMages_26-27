@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.Java.Teleop;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -76,6 +77,19 @@ public abstract class LimelightAimTeleopLM1 extends AimTeleopLM1 {
 
         // Measure motion from the corrected pose, so a correction isn't counted as movement.
         previousPose = localizer.pose();
+    }
+
+    @Override
+    protected void addGraphs(TelemetryPacket packet) {
+        super.addGraphs(packet);
+        packet.put("Limelight tags", limelight.tagCount());
+        packet.put("Limelight tag distance in", limelight.tagDistanceIn());
+        packet.put("Limelight readings used", limelight.acceptedCount());
+        packet.put("Limelight readings ignored", limelight.rejectedCount());
+        double since = limelight.secondsSinceFix();
+        if (!Double.isInfinite(since)) { // infinite = no tags seen yet
+            packet.put("Limelight seconds since tags", since);
+        }
     }
 
     @Override

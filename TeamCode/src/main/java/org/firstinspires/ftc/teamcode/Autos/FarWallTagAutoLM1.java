@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.Autos;
 import static com.pedropathing.api.Paths.line;
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
@@ -19,7 +20,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 import org.firstinspires.ftc.teamcode.Java.Field.PoseStorage;
-import org.firstinspires.ftc.teamcode.Java.Shooter.FireFeedforward;
+import org.firstinspires.ftc.teamcode.Java.Dashboard.RobotGraphs;
+import org.firstinspires.ftc.teamcode.Java.Shooter.HybridFlywheel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.Java.Teleop.BasicTeleopLM1;
 import org.firstinspires.ftc.teamcode.Java.Teleop.LimelightPositionLM1;
@@ -142,11 +144,12 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
     private Limelight3A limelight;
     private DcMotorEx launcher;
     private LauncherVoltageComp launcherVoltage;
+    private RobotGraphs graphs; // FTC Dashboard graphs
     private DcMotor intake;
     private DcMotor transfer;
     private Servo flowerServo;
 
-    private final FireFeedforward fireFeedforward = new FireFeedforward(PedroAutoLM1.AUTO_FIRE_FEEDFORWARD);
+    private final HybridFlywheel flywheelControl = new HybridFlywheel(PedroAutoLM1.AUTO_FIRE_FEEDFORWARD);
     private final ElapsedTime autoTimer = new ElapsedTime();
     private final ElapsedTime stateTimer = new ElapsedTime();
     private final ElapsedTime atSpeedTimer = new ElapsedTime(); // how long the flywheel has been at speed
@@ -183,10 +186,11 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         // Launcher PIDF (40, 0, 0, 14.4) with battery voltage compensation on F.
         launcherVoltage = new LauncherVoltageComp(hardwareMap, launcher);
+        graphs = new RobotGraphs(hardwareMap);
         intake = hardwareMap.get(DcMotor.class, "intake");
         intake.setZeroPowerBehavior(BRAKE);
         transfer = hardwareMap.get(DcMotor.class, "transfer");
-        transfer.setDirection(DcMotorSimple.Direction.REVERSE);
+        transfer.setDirection(DcMotorSimple.Direction.FORWARD);
         transfer.setZeroPowerBehavior(BRAKE);
         flowerServo = hardwareMap.get(Servo.class, BasicTeleopLM1.FLOWER_SERVO_NAME);
 
@@ -350,7 +354,9 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         double flywheel = (state == State.WAIT_FOR_TAGS || state == State.SHOOT || state == State.FLOWER)
                 ? shotVelocity : 0;
         launcherVoltage.update();
-        launcher.setVelocity(fireFeedforward.command((int) Math.round(flywheel), launcher.getVelocity(), firing));
+        double actual = launcher.getVelocity();
+        int commanded = flywheelControl.command((int) Math.round(flywheel), actual, firing);
+        launcher.setVelocity(commanded);
         intake.setPower(intakePower);
         transfer.setPower(transferPower);
 
@@ -372,9 +378,18 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
         if (state == State.FLOWER) {
             telemetry.addData("Flower", "%d/%d  %s", flowerStep + 1, FLOWER_STEPS.length, FLOWER_STEPS[flowerStep]);
         }
-        telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheel, launcher.getVelocity());
+        telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheel, actual);
         telemetry.addData("Pose", "x %.1f, y %.1f, heading %.0f deg", p.x(), p.y(), Math.toDegrees(p.heading()));
         telemetry.update();
+
+        // FTC Dashboard graphs: http://192.168.43.1:8080/dash
+        TelemetryPacket packet = graphs.begin();
+        graphs.addFlywheel(packet, flywheel, commanded, actual, firing, flywheelControl, launcherVoltage);
+        graphs.addPose(packet, p);
+        packet.put("Power intake", intakePower);
+        packet.put("Power transfer", transferPower);
+        packet.put("Auto step", state.ordinal() + 1);
+        graphs.send(packet);
     }
 
     @Override

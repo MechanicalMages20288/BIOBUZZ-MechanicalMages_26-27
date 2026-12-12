@@ -111,7 +111,7 @@ public class LiveGraphs {
     }
 
     // Current through all of one hub's servo ports. NaN if the hub didn't answer.
-    private static double servoAmps(LynxModule hub) {
+    public static double servoAmps(LynxModule hub) {
         try {
             return new LynxGetADCCommand(hub, LynxGetADCCommand.Channel.SERVO_CURRENT,
                     LynxGetADCCommand.Mode.ENGINEERING).sendReceive().getValue() / 1000.0; // mA to A
