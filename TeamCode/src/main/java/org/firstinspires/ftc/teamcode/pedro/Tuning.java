@@ -32,19 +32,13 @@ public class Tuning {
     // 3. Measures speed, braking and correction values for path following.
     @Tuner
     public static Procedure foresightTuner() {
-        return new ForesightTuner(
-                h -> new PinpointLocalizer(h, Constants.localizerConfig),
-                h -> new Mecanum(h, Constants.drivetrainConfig)
-        );
+        return new ForesightTuner((hardwareMap) -> new PinpointLocalizer(hardwareMap, Constants.localizerConfig), (hardwareMap) -> new Mecanum(hardwareMap, Constants.drivetrainConfig));
     }
 
     // 4. Localization, hold, line and curve tests to check the tuning.
+
     @Tuner
     public static Procedure tests() {
-        return new Tests(
-                h -> new Mecanum(h, Constants.drivetrainConfig),
-                h -> new PinpointLocalizer(h, Constants.localizerConfig),
-                () -> new Foresight(Constants.foresightConfig)
-        );
+        return new Tests(hardwareMap -> new Mecanum(hardwareMap, Constants.drivetrainConfig), null, null);
     }
 }

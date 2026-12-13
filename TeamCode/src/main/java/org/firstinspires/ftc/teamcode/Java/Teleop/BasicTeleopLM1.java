@@ -104,7 +104,7 @@ public class BasicTeleopLM1 extends OpMode {
      * Power for the transfer rollers when firing. If the rollers push balls the wrong way,
      * flip this to -1.
      */
-    public final double TRANSFER_FEED_POWER = 1;
+    public final double TRANSFER_FEED_POWER = -1;
 
     // Transfer power while outtaking with B (opposite of feeding).
     public final double TRANSFER_OUTTAKE_POWER = -TRANSFER_FEED_POWER;
@@ -208,7 +208,7 @@ public class BasicTeleopLM1 extends OpMode {
          * To drive forward, most robots need the motor on one side to be reversed,
          * because the axles point in opposite directions. Pushing the left stick forward
          * MUST make robot go forward. So adjust these two lines based on your first test drive.
-         * Note: The settings here assume direct drive on left and right wheels. Gear
+         * Note: The settings here assume drive on left and right wheels. Gear
          * Reduction or 90 Deg drives may require direction flips
          */
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
@@ -307,6 +307,7 @@ public class BasicTeleopLM1 extends OpMode {
          */
         if (gamepad2.a) {
             intakePower = INTAKE_POWER;
+            transfer.setPower(-TRANSFER_FEED_POWER);
         } else if (gamepad2.b) {
             intakePower = OUTTAKE_POWER;
         } else {
@@ -417,15 +418,14 @@ public class BasicTeleopLM1 extends OpMode {
 
     void mecanumDrive(double forward, double strafe, double rotate) {
         /*
-         * Strafe signs on the LEFT side are flipped from the standard mecanum formula. On this
-         * robot the left front/back motors are swapped, so the standard formula made the two
-         * sides push sideways against each other and the robot couldn't strafe.
-         * If strafing now goes the wrong way, flip the strafe input in loop() instead.
+         * Standard Mecanum Drive Kinematics:
+         * Diagonal pairs (Front-Left & Back-Right) share the same strafe sign (+strafe).
+         * Diagonal pairs (Front-Right & Back-Left) share the opposite strafe sign (-strafe).
          */
-        leftFrontPower = forward - strafe + rotate;
+        leftFrontPower  = forward + strafe + rotate;
         rightFrontPower = forward - strafe - rotate;
-        leftBackPower = forward + strafe + rotate;
-        rightBackPower = forward + strafe - rotate;
+        leftBackPower   = forward - strafe + rotate;
+        rightBackPower  = forward + strafe - rotate;
 
         double max = Math.max(Math.abs(leftFrontPower), Math.abs(rightFrontPower));
         max = Math.max(max, Math.abs(leftBackPower));

@@ -229,14 +229,14 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     private Follower follower;
     private Limelight3A limelight;
-    private String routeNote = "watching preload cell tags";
+    protected String routeNote = "watching preload cell tags";
     private DcMotorEx launcher;
     private LauncherVoltageComp launcherVoltage;
     private DcMotor intake;
     private DcMotor transfer;
     private Servo flowerServo;
 
-    private final List<Step> steps = new ArrayList<>();
+    protected final List<Step> steps = new ArrayList<>();
     private int stepIndex = 0;
     private boolean stepStarted = false;
 
@@ -448,7 +448,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     // From the final shot spot: shoot the far cell, top flower, shoot again, park.
-    private void addFarShotRoute(double firstShotMinSpinUp) {
+    protected void addFarShotRoute(double firstShotMinSpinUp) {
         Pose finalCell = cell(FINAL_SHOT_AUDIENCE_CELL);
         // Shoot turns in place so the back points straight at the cell, then fires.
         steps.add(new Shoot("Final shot", finalCell, firstShotMinSpinUp));
@@ -516,12 +516,12 @@ public abstract class PedroAutoLM1 extends OpMode {
         steps.add(new Drive("Park", pose(new double[]{PARK[0], PARK[1], POINT_4[2]}), null, false, null).park());
     }
 
-    private double timeLeft() {
+    protected double timeLeft() {
         return AUTO_SECONDS - autoTimer.seconds();
     }
 
     // The first intake after the preloads: corner wall intake, or the side flower (2x Flower autos).
-    private void addFirstIntake() {
+    protected void addFirstIntake() {
         if (sideFlowerInsteadOfWall()) {
             addFlowerIntake("side flower", SIDE_FLOWER_APPROACH, SIDE_FLOWER_INTAKE, SIDE_FLOWER_BACK_UP_IN);
         } else {
@@ -543,7 +543,7 @@ public abstract class PedroAutoLM1 extends OpMode {
      * intaking, back out FLOWER_BACK_UP_IN (straight back along the heading), then lift.
      * approach / intake are red-side {x, y, heading deg}; the intake heading faces the flower.
      */
-    private void addFlowerIntake(String label, double[] approach, double[] intake, double backUpIn) {
+    protected void addFlowerIntake(String label, double[] approach, double[] intake, double backUpIn) {
         boolean save = TIME_SAVERS;
         if (save) {
             backUpIn += EXTRA_BACK_UP_IN;
@@ -577,7 +577,7 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     // ---------- Steps ----------
 
-    private abstract static class Step {
+    protected abstract static class Step {
         final String name;
         // True for the drives that park; the 2-seconds-left park leaves these alone.
         boolean isPark = false;
@@ -598,7 +598,7 @@ public abstract class PedroAutoLM1 extends OpMode {
      * smoothly to end.heading(). Optionally runs the intake, and pre-spins the flywheel for the
      * shot at `spinFor` so it's ready on arrival.
      */
-    private class Drive extends Step {
+    protected class Drive extends Step {
         final Pose end;
         final Pose bend;
         final boolean runIntake;
@@ -668,7 +668,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     // Hold position with the back pointed at the cell, wait for the flywheel, then feed.
-    private class Shoot extends Step {
+    protected class Shoot extends Step {
         final Pose cell;
         final ElapsedTime readyTimer = new ElapsedTime();
         final ElapsedTime feedTimer = new ElapsedTime();
@@ -964,7 +964,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     // Runs once and finishes right away: used to pick the next part of the route at runtime.
-    private class Decide extends Step {
+    protected class Decide extends Step {
         final Runnable action;
 
         Decide(String name, Runnable action) {
@@ -980,7 +980,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     // Stay put for a while, optionally running the intake.
-    private class Wait extends Step {
+    protected class Wait extends Step {
         final double seconds;
         final boolean runIntake;
         final ElapsedTime timer = new ElapsedTime();
@@ -1010,7 +1010,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     // A route pose (red side) on this alliance's side of the field.
     // Final shot spot for this alliance. Blue only: shifted BLUE_FINAL_SHOT_X_SHIFT toward the
     // blue wall (+x) after mirroring.
-    private Pose finalShotPose() {
+    protected Pose finalShotPose() {
         Pose p = pose(FINAL_SHOT);
         if (alliance() == FieldLM1.Alliance.BLUE) {
             p = new Pose(p.x() + BLUE_FINAL_SHOT_X_SHIFT, p.y(), p.heading());
@@ -1018,12 +1018,12 @@ public abstract class PedroAutoLM1 extends OpMode {
         return p;
     }
 
-    private Pose pose(double[] xyHeadingDeg) {
+    protected Pose pose(double[] xyHeadingDeg) {
         return toAlliance(new Pose(xyHeadingDeg[0], xyHeadingDeg[1], Math.toRadians(xyHeadingDeg[2])));
     }
 
     // A route point (red side, no heading) on this alliance's side of the field.
-    private Pose point(double[] xy) {
+    protected Pose point(double[] xy) {
         return toAlliance(new Pose(xy[0], xy[1], 0));
     }
 
@@ -1032,7 +1032,7 @@ public abstract class PedroAutoLM1 extends OpMode {
      * alliance's side. The route is rotated 180 deg for blue, so red's audience-side cell
      * becomes blue's FAR-side cell and vice versa.
      */
-    private Pose cell(boolean redAudienceSide) {
+    protected Pose cell(boolean redAudienceSide) {
         if (alliance() == FieldLM1.Alliance.RED) {
             return redAudienceSide ? FieldLM1.audienceCell(FieldLM1.Alliance.RED) : FieldLM1.farCell(FieldLM1.Alliance.RED);
         }
