@@ -24,8 +24,8 @@ import java.util.List;
  * loaded on the Limelight. The Limelight does the position math itself (its "botpose").
  *
  * PIPELINE: at INIT this uploads the team's "apriltaglm1" pipeline (PIPELINE_JSON below) to
- * slot 0, including the camera mount (10 cm behind center, 8.5 cm to the side, 38 cm up,
- * tilted 45 deg, facing backward) and the 82.55 mm tag size.
+ * slot 0, including the camera mount (the CAMERA_ numbers below) and the 82.55 mm tag size.
+ * Camera numbers typed into the Limelight's web page are overwritten by this: change them here.
  *
  * FIELD COORDINATES: the Limelight reports meters with (0, 0) at the field CENTER. This
  * converts to our Pedro frame (inches, red wall x = 0, audience side y = 0). If the field
@@ -50,11 +50,23 @@ public class LimelightPositionLM1 extends OpMode {
     public static boolean UPLOAD_PIPELINE_AT_INIT = true;
 
     /*
+     * WHERE THE CAMERA IS on the robot, measured to the lens from the middle of the robot (halfway
+     * between the 4 wheels) at floor level. Limelight's directions: forward, right and up are
+     * positive, so behind the middle and to the left are negative. Yaw 180 = facing backward.
+     */
+    public static final double CAMERA_FORWARD_IN = -6;
+    public static final double CAMERA_RIGHT_IN = -3.5;
+    public static final double CAMERA_UP_IN = 12;
+    public static final double CAMERA_PITCH_DEG = 45;
+    public static final double CAMERA_ROLL_DEG = 90; // camera on its side; if positions are way off, try -90
+    public static final double CAMERA_YAW_DEG = 180;
+    private static final double METERS_PER_INCH = 0.0254;
+
+    /*
      * The team's "apriltaglm1" pipeline (.vpr export), with the camera height fixed to 0.38 m
      * (the export had rsu = 10.0, i.e. 10 meters). Key settings:
      *   fiducial_size 82.55 mm (3.25 in BIOBUZZ tags), 36h11 tags
-     *   camera mount in robot space: rsf -0.10 m (behind center), rss -0.085 m (side),
-     *   rsu 0.38 m (height), rspitch 45 deg, rsyaw 180 deg (facing backward), rsroll 0
+     *   camera mount in robot space (rs...): filled in from the CAMERA_ numbers above, in meters
      * To change a setting, edit it here (or re-export the .vpr from the Limelight and paste it).
      */
     public static final String PIPELINE_JSON = "{"
@@ -76,7 +88,9 @@ public class LimelightPositionLM1 extends OpMode {
             + "\"multigroup_rejector\":0,\"nnp_rotate\":0,\"pipeline_led_enabled\":1,\"pipeline_led_power\":100,"
             + "\"pipeline_res\":3,\"pipeline_type\":\"pipe_fiducial\",\"python_snapscript_name\":\"\","
             + "\"quality_focus\":0.3,\"red_balance\":1452.0,\"reverse_morpho\":0,\"roi_x\":0.0,\"roi_y\":0.0,"
-            + "\"rsf\":-0.1,\"rspitch\":45.0,\"rsroll\":0.0,\"rss\":-0.085,\"rsu\":0.38,\"rsyaw\":180.0,"
+            + "\"rsf\":" + CAMERA_FORWARD_IN * METERS_PER_INCH + ",\"rspitch\":" + CAMERA_PITCH_DEG
+            + ",\"rsroll\":" + CAMERA_ROLL_DEG + ",\"rss\":" + CAMERA_RIGHT_IN * METERS_PER_INCH
+            + ",\"rsu\":" + CAMERA_UP_IN * METERS_PER_INCH + ",\"rsyaw\":" + CAMERA_YAW_DEG + ","
             + "\"sat_max\":255,\"sat_min\":240,\"send_corners\":1,\"send_json\":1,\"tsf\":0.0,\"tss\":0.0,\"tsu\":0.0,"
             + "\"val_max\":172,\"val_min\":142,\"x_outlier_miqr\":1.5,\"y_outlier_miqr\":1.5,\"yaw_latency_adjustment\":0.0"
             + "}";

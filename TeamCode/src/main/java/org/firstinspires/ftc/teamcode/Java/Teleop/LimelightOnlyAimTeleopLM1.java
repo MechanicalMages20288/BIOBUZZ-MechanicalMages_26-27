@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.Java.Teleop;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -126,6 +127,18 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
     @Override
     protected boolean poseGoodForAiming() {
         return lastGood != null && sinceGood.seconds() <= AIM_MAX_AGE_SECONDS;
+    }
+
+    @Override
+    protected void addGraphs(TelemetryPacket packet) {
+        super.addGraphs(packet);
+        packet.put("Limelight tags", limelight.tagCount());
+        packet.put("Limelight tag distance in", limelight.tagDistanceIn());
+        packet.put("Limelight readings used", usedCount);
+        packet.put("Limelight readings ignored", rejectedCount);
+        if (lastGood != null) {
+            packet.put("Limelight seconds since tags", sinceGood.seconds());
+        }
     }
 
     @Override

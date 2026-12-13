@@ -43,6 +43,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Java.Field.AutoPoseTracker;
+import org.firstinspires.ftc.teamcode.Java.Shooter.HybridFlywheel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.LauncherVoltageComp;
 
 /*
@@ -117,6 +118,8 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
     private DcMotor rightBackDrive = null;
     private DcMotorEx launcher = null;
     private LauncherVoltageComp launcherVoltage;
+    // No boost here: this auto never had one, so the old control stays plain PIDF.
+    private final HybridFlywheel flywheelControl = new HybridFlywheel(0);
     private DcMotor intake = null;
     private DcMotor transfer = null;
 
@@ -145,8 +148,8 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
         // Reverse in code (not by swapping wires) so the motor and its encoder stay matched.
         launcher.setDirection(DcMotorSimple.Direction.REVERSE);
         transfer = hardwareMap.get(DcMotor.class, "transfer");
-        // Reversed so positive power feeds balls toward the flywheel (same as the teleop).
-        transfer.setDirection(DcMotorSimple.Direction.REVERSE);
+        // FORWARD on the new robot (the old one was REVERSE): positive power feeds balls toward the flywheel (same as the teleop).
+        transfer.setDirection(DcMotorSimple.Direction.FORWARD);
 
         // Same directions as the mecanum teleop.
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
@@ -246,7 +249,7 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
 
     void launch(boolean input) {
         if (input) {
-            launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
+            launcher.setVelocity(flywheelControl.command(LAUNCHER_TARGET_VELOCITY, launcher.getVelocity(), false));
         } else {
             launcher.setVelocity(0);
         }

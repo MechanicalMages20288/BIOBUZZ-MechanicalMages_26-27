@@ -4,6 +4,7 @@ import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -21,7 +22,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 import org.firstinspires.ftc.teamcode.Java.Field.PoseStorage;
-import org.firstinspires.ftc.teamcode.Java.Shooter.FireFeedforward;
+import org.firstinspires.ftc.teamcode.Java.Dashboard.RobotGraphs;
+import org.firstinspires.ftc.teamcode.Java.Shooter.HybridFlywheel;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.Java.Teleop.BasicTeleopLM1;
 import org.firstinspires.ftc.teamcode.Java.Teleop.LimelightPositionLM1;
@@ -232,6 +234,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     protected String routeNote = "watching preload cell tags";
     private DcMotorEx launcher;
     private LauncherVoltageComp launcherVoltage;
+    private RobotGraphs graphs; // FTC Dashboard graphs
     private DcMotor intake;
     private DcMotor transfer;
     private Servo flowerServo;
@@ -245,14 +248,14 @@ public abstract class PedroAutoLM1 extends OpMode {
     private double transferPower = 0;
     // True from the end of an intake until the next shot (see INTAKE_UNTIL_SHOT).
     private boolean keepIntaking = false;
-    // True while a Shoot step is feeding balls; FireFeedforward boosts the flywheel after ball 1.
+    // True while a Shoot step is feeding balls.
     private boolean firing = false;
-    // Auto's own firing feedforward, a bit stronger than the teleop's (FireFeedforward.FIRE_FEEDFORWARD = 200).
+    // Firing boosts, used only when HybridFlywheel.ENABLED is false (old control).
     public static double AUTO_FIRE_FEEDFORWARD = 290;
-    private final FireFeedforward fireFeedforward = new FireFeedforward(AUTO_FIRE_FEEDFORWARD);
+    private final HybridFlywheel flywheelControl = new HybridFlywheel(AUTO_FIRE_FEEDFORWARD);
     // First shot (preloads from the start) gets a stronger boost.
     public static double FIRST_SHOT_FIRE_FEEDFORWARD = 390;
-    private final FireFeedforward firstShotFeedforward = new FireFeedforward(FIRST_SHOT_FIRE_FEEDFORWARD);
+    private final HybridFlywheel firstShotControl = new HybridFlywheel(FIRST_SHOT_FIRE_FEEDFORWARD);
     private final ElapsedTime autoTimer = new ElapsedTime();
     // True once the 2-seconds-left park has taken over.
     private boolean finalPark = false;
@@ -281,13 +284,14 @@ public abstract class PedroAutoLM1 extends OpMode {
         launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         // Launcher PIDF (40, 0, 0, 14.4) with battery voltage compensation on F.
         launcherVoltage = new LauncherVoltageComp(hardwareMap, launcher);
+        graphs = new RobotGraphs(hardwareMap);
 
         intake = hardwareMap.get(DcMotor.class, "intake");
         intake.setZeroPowerBehavior(BRAKE);
         transfer = hardwareMap.get(DcMotor.class, "transfer");
         // Flower servo: same name and up/down positions as the teleop.
         flowerServo = hardwareMap.get(Servo.class, BasicTeleopLM1.FLOWER_SERVO_NAME);
-        transfer.setDirection(DcMotorSimple.Direction.REVERSE);
+        transfer.setDirection(DcMotorSimple.Direction.FORWARD);
         transfer.setZeroPowerBehavior(BRAKE);
 
         buildRoute();
@@ -340,9 +344,11 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
         }
 
-        FireFeedforward ff = stepIndex == 0 ? firstShotFeedforward : fireFeedforward;
+        HybridFlywheel control = stepIndex == 0 ? firstShotControl : flywheelControl;
         launcherVoltage.update();
-        launcher.setVelocity(ff.command((int) Math.round(flywheelTarget), launcher.getVelocity(), firing));
+        double actual = launcher.getVelocity();
+        int commanded = control.command((int) Math.round(flywheelTarget), actual, firing);
+        launcher.setVelocity(commanded);
         if (keepIntaking && intakePower == 0) {
             intakePower = INTAKE_POWER;
         }
@@ -357,9 +363,19 @@ public abstract class PedroAutoLM1 extends OpMode {
         telemetry.addData("Time", "%.1f s", autoTimer.seconds());
         telemetry.addData("Route", routeNote);
         telemetry.addData("Pose", "x %.1f, y %.1f, heading %.0f deg", p.x(), p.y(), Math.toDegrees(p.heading()));
-        telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheelTarget, launcher.getVelocity());
+        telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheelTarget, actual);
+        telemetry.addData("Flywheel control", control.status());
         telemetry.addData("Voltage comp", launcherVoltage.status());
         telemetry.update();
+
+        // FTC Dashboard graphs: http://192.168.43.1:8080/dash
+        TelemetryPacket packet = graphs.begin();
+        graphs.addFlywheel(packet, flywheelTarget, commanded, actual, firing, control, launcherVoltage);
+        graphs.addPose(packet, p);
+        packet.put("Power intake", intakePower);
+        packet.put("Power transfer", transferPower);
+        packet.put("Auto step", stepIndex + 1);
+        graphs.send(packet);
     }
 
     @Override

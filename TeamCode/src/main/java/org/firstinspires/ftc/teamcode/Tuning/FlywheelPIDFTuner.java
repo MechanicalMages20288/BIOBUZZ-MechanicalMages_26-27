@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
+
 /*
  * Flywheel PIDF tuner. Uses ONLY the launcher motor; feed balls in by hand.
  * Adjust the launcher's P, I, D, F and target velocity live with gamepad 1 while watching the
@@ -84,6 +86,7 @@ public class FlywheelPIDFTuner extends OpMode {
     boolean prevRightTrigger, prevLeftTrigger;
 
     private DcMotorEx launcher;
+    private LiveGraphs graphs; // RPM and launcher current graphs on FTC Dashboard
 
     @Override
     public void init() {
@@ -92,6 +95,7 @@ public class FlywheelPIDFTuner extends OpMode {
         launcher.setDirection(DcMotorSimple.Direction.REVERSE);
         launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         applyPIDF();
+        graphs = new LiveGraphs(hardwareMap, launcher);
 
         telemetry.addLine("Flywheel PIDF Tuner ready. Press START, then A to spin up.");
     }
@@ -113,6 +117,9 @@ public class FlywheelPIDFTuner extends OpMode {
 
         double actual = launcher.getVelocity();
         maxSeen = Math.max(maxSeen, actual);
+
+        double target = flywheelOn ? targetVelocity : 0;
+        graphs.update(target, target, actual);
 
         trackShots(actual);
         showTelemetry(actual);
@@ -238,8 +245,8 @@ public class FlywheelPIDFTuner extends OpMode {
     void showTelemetry(double actual) {
         String mode = maxSpeedTest ? "MAX SPEED TEST (full power)" : (flywheelOn ? "ON" : "OFF");
         telemetry.addData("Flywheel", mode);
-        telemetry.addData("Target", "%.0f ticks/s", targetVelocity);
-        telemetry.addData("Actual", "%.0f ticks/s", actual);
+        telemetry.addData("Target", "%.0f RPM (%.0f ticks/s)", LiveGraphs.toRpm(targetVelocity), targetVelocity);
+        telemetry.addData("Actual", "%.0f RPM (%.0f ticks/s)", LiveGraphs.toRpm(actual), actual);
         telemetry.addData("Error", "%.0f ticks/s", targetVelocity - actual);
         telemetry.addData("At speed", Math.abs(targetVelocity - actual) <= TOLERANCE ? "YES" : "no");
         telemetry.addLine();
