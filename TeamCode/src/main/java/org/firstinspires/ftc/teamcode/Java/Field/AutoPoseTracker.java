@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /*
  * Tracks the robot's position during an auto with the Pinpoint and saves it to PoseStorage,
- * so RedTeleopLM1 / BlueTeleopLM1 start from wherever the auto ended.
+ * so RedTeleopLM2 / BlueTeleopLM2 start from wherever the auto ended.
  *
  * Use it in any auto:
  *   init():      tracker = new AutoPoseTracker(hardwareMap);

@@ -12,7 +12,7 @@ import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /*
- * Shared code for RedTeleopLM1 and BlueTeleopLM1: everything in BasicTeleopLM1, plus hive
+ * Shared code for RedTeleopLM2 and BlueTeleopLM2: everything in BasicTeleopLM1, plus hive
  * auto-aim using the Pinpoint. The Red/Blue classes only say which alliance they are.
  *
  * GAMEPAD 1 (driver) EXTRA CONTROLS

@@ -30,21 +30,17 @@ public final class FieldLM1 {
     public static final double ROBOT_HALF_WIDTH = 12;  // center to side edge
 
     /*
-     * Hive cells (aim points), measured in the Pedro visualizer. Each alliance's hive has an
-     * audience-side cell (y < 72) and a far-side cell (y > 72).
+     * Hive cells (aim points): the middle of the raised cell's opening, worked out from the game
+     * manual (9.6). The hive pivots at the field center, 43.95 in high, with its cells 30 deg up
+     * or down, so the middle of the opening is 15.8 in out from the center and 59.5 in high.
+     * The two hives are 25.5 in apart (12.75 in each side of center).
+     * Each alliance has an audience-side cell (y < 72) and a far-side cell (y > 72).
      */
-    /*
-     * Converted to this code's frame (0-144, center 72). The original numbers were read off the
-     * Pedro visualizer, whose field runs 0-141.5 (inside the walls, center 70.75), so they were
-     * all about 1.25 in too small. Each red cell is also averaged with its blue partner turned
-     * 180 deg, so the two alliances are exactly symmetric (the field is).
-     * Visualizer originals: red aud (57.88, 59.26), red far (57.57, 88.02),
-     * blue aud (84.15, 55.23), blue far (84.78, 81.4).
-     */
-    public static final Pose RED_AUDIENCE_CELL = new Pose(58.55, 60.93);
-    public static final Pose RED_FAR_CELL = new Pose(58.71, 88.40);
-    public static final Pose BLUE_AUDIENCE_CELL = new Pose(85.29, 55.60);
-    public static final Pose BLUE_FAR_CELL = new Pose(85.45, 83.07);
+    private static final double CELL_OUT = 15.8, HIVE_SIDE = 12.75;
+    public static final Pose RED_AUDIENCE_CELL = new Pose(CENTER - HIVE_SIDE, CENTER - CELL_OUT);
+    public static final Pose RED_FAR_CELL = new Pose(CENTER - HIVE_SIDE, CENTER + CELL_OUT);
+    public static final Pose BLUE_AUDIENCE_CELL = new Pose(CENTER + HIVE_SIDE, CENTER - CELL_OUT);
+    public static final Pose BLUE_FAR_CELL = new Pose(CENTER + HIVE_SIDE, CENTER + CELL_OUT);
 
     public static Pose audienceCell(Alliance a) {
         return a == Alliance.RED ? RED_AUDIENCE_CELL : BLUE_AUDIENCE_CELL;

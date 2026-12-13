@@ -67,8 +67,8 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
      * Launcher speeds in encoder ticks per second (same units as the teleop).
      * 1650 ticks/s is about 3540 RPM. Tuned with FlywheelPIDFTuner.
      */
-    public final int LAUNCHER_TARGET_VELOCITY = 1590;
-    public final int LAUNCHER_MIN_VELOCITY = 1600;
+    public final int LAUNCHER_TARGET_VELOCITY = 1540;
+    public final int LAUNCHER_MIN_VELOCITY = 1550;
 
     /*
      * Start feeding once the launcher is at speed, OR after this many seconds of spin-up,
@@ -109,7 +109,7 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
     private final ElapsedTime moveTimer = new ElapsedTime();
     private final ElapsedTime autoTimer = new ElapsedTime();
 
-    // Tracks position with the Pinpoint and hands it to RedTeleopLM1 / BlueTeleopLM1.
+    // Tracks position with the Pinpoint and hands it to RedTeleopLM2 / BlueTeleopLM2.
     private AutoPoseTracker poseTracker;
 
     private DcMotor leftFrontDrive = null;
@@ -249,7 +249,7 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
 
     void launch(boolean input) {
         if (input) {
-            launcher.setVelocity(flywheelControl.command(LAUNCHER_TARGET_VELOCITY, launcher.getVelocity(), false));
+            flywheelControl.drive(launcher, launcherVoltage, LAUNCHER_TARGET_VELOCITY, launcher.getVelocity(), false);
         } else {
             launcher.setVelocity(0);
         }

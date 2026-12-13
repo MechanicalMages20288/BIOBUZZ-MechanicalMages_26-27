@@ -229,8 +229,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
         double flywheel = state == State.SHOOT ? PedroAutoLM1.SHOT_VELOCITY : 0;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
-        int commanded = flywheelControl.command((int) Math.round(flywheel), actual, firing);
-        launcher.setVelocity(commanded);
+        int commanded = flywheelControl.drive(launcher, launcherVoltage, (int) Math.round(flywheel), actual, firing);
         intake.setPower(intakePower);
         transfer.setPower(transferPower);
 

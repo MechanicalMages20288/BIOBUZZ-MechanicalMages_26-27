@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
  * lane between the hives, shoot the preload cell from the start spot, park up the side.
  * Logic is in PedroAutoLM1.
  */
-@Autonomous(name = "BlueHiveCheck2xFlowerAutoLM1", group = "LM1", preselectTeleOp = "LimelightOnlyTeleopBlueLM1")
+@Autonomous(name = "BlueHiveCheck2xFlowerAutoLM1", group = "LM1", preselectTeleOp = "BlueTeleopLM2")
 public class BlueHiveCheck2xFlowerAutoLM1 extends PedroAutoLM1 {
     @Override
     protected FieldLM1.Alliance alliance() {
