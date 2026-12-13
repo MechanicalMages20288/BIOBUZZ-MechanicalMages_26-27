@@ -59,7 +59,7 @@ import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
  */
 
 /*
- * BasicTeleopLM1: driver control with no odometry. RedTeleopLM1 / BlueTeleopLM1 build on this
+ * BasicTeleopLM1: driver control with no odometry. RedTeleopLM2 / BlueTeleopLM2 build on this
  * class (through AimTeleopLM1) and add hive auto-aim; they change turning via turnCommand().
  */
 // Not on the Driver Station: shared code that RedTeleopLM2 / BlueTeleopLM2 are built on.
