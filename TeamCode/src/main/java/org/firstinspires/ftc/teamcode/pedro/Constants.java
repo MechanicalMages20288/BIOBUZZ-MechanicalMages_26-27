@@ -31,6 +31,7 @@ public class Constants {
      * Drivetrain. Motor names match the teleop. The directions are the teleop's current ones;
      * the Mecanum Tuner checks each motor and generates the correct values.
      */
+    /*
     public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
         // Left front/back are swapped on purpose: on this robot "leftFrontDrive" is physically
         // the back-left wheel and vice versa (same fix as the teleop's strafe signs).
@@ -43,6 +44,21 @@ public class Constants {
         c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);
         c.backRightDirection.set(DcMotorSimple.Direction.FORWARD);
     });
+    */
+
+
+    public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
+        c.frontLeftName.set("rightBackDrive");
+        c.frontRightName.set("leftBackDrive");
+        c.backLeftName.set("rightFrontDrive");
+        c.backRightName.set("leftFrontDrive");
+        c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);
+        c.frontRightDirection.set(DcMotorSimple.Direction.FORWARD);
+        c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);
+        c.backRightDirection.set(DcMotorSimple.Direction.FORWARD);
+    });
+
+
     /*
      * goBILDA Pinpoint with 2 odometry pods. "pinpoint" must match its name in the robot config.
      * Pod type, directions and offsets are PLACEHOLDERS: the Pinpoint Tuner measures them.
@@ -50,10 +66,8 @@ public class Constants {
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set("pinpoint");
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        // Measured by hand (the tuner gave 6.34 / -5.32). Signs kept from the tuner:
-        // forward pod 4 in LEFT of center (+), sideways pod 4.75 in BEHIND center (-).
-        c.xPodOffset.set(4.0);
-        c.yPodOffset.set(-4.75);
+        c.xPodOffset.set(4.0555503424697035);
+        c.yPodOffset.set(4.473077969288263);
         c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
@@ -88,7 +102,7 @@ public class Constants {
                 c.naturalForwardDeceleration.set(42.729062260569826);
                 c.naturalStrafeDeceleration.set(65.16229392389816);
             }
-    );
+    ); // foresight config didn't change from lm2 because robot tweaking -should tune later tho
 
     // Builds the Pedro follower for this robot. Use this in autos: Constants.create(hardwareMap)
     public static Follower create(HardwareMap h) {
