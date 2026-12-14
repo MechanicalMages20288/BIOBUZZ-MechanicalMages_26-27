@@ -355,8 +355,7 @@ public abstract class FarWallTagAutoLM1 extends OpMode {
                 ? shotVelocity : 0;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
-        int commanded = flywheelControl.command((int) Math.round(flywheel), actual, firing);
-        launcher.setVelocity(commanded);
+        int commanded = flywheelControl.drive(launcher, launcherVoltage, (int) Math.round(flywheel), actual, firing);
         intake.setPower(intakePower);
         transfer.setPower(transferPower);
 

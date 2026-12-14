@@ -26,7 +26,6 @@ import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
-import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -60,11 +59,10 @@ import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
  */
 
 /*
- * BasicTeleopLM1: driver control with no odometry. RedTeleopLM1 / BlueTeleopLM1 build on this
+ * BasicTeleopLM1: driver control with no odometry. RedTeleopLM2 / BlueTeleopLM2 build on this
  * class (through AimTeleopLM1) and add hive auto-aim; they change turning via turnCommand().
  */
-@TeleOp(name = "BasicTeleopLM1", group = "LM1")
-//@Disabled
+// Not on the Driver Station: shared code that RedTeleopLM2 / BlueTeleopLM2 are built on.
 public class BasicTeleopLM1 extends OpMode {
 
     // Declare OpMode members.
@@ -109,7 +107,7 @@ public class BasicTeleopLM1 extends OpMode {
      * Power for the transfer rollers when firing. If the rollers push balls the wrong way,
      * flip this to -1.
      */
-    public final double TRANSFER_FEED_POWER = -1;
+    public final double TRANSFER_FEED_POWER = 1;
 
     // Transfer power while outtaking with B (opposite of feeding).
     public final double TRANSFER_OUTTAKE_POWER = -TRANSFER_FEED_POWER;
@@ -316,7 +314,6 @@ public class BasicTeleopLM1 extends OpMode {
          */
         if (gamepad2.a) {
             intakePower = INTAKE_POWER;
-            transfer.setPower(-TRANSFER_FEED_POWER);
         } else if (gamepad2.b) {
             intakePower = OUTTAKE_POWER;
         } else {
@@ -511,12 +508,11 @@ public class BasicTeleopLM1 extends OpMode {
 
         /*
          * Keep the launcher spinning at the target velocity the whole time teleop is running.
-         * HybridFlywheel gives full power when the wheel is well below target (spin-up, and after
-         * each ball) and lets the PIDF hold it once it's close.
+         * HybridFlywheel runs the motor: bang-bang now (full power below the target, a steady
+         * holding power above it). Set HybridFlywheel.BANG_BANG to false for the PIDF hybrid.
          */
         launcherVoltage.update();
-        commanded = flywheelControl.command(flywheelTarget(), actual, firing);
-        launcher.setVelocity(commanded);
+        commanded = flywheelControl.drive(launcher, launcherVoltage, flywheelTarget(), actual, firing);
 
         // Check whether the launcher is at its target velocity (shown on telemetry as ready/not ready).
         launcherAtSpeed = Math.abs(actual - flywheelTarget()) <= LAUNCHER_VELOCITY_TOLERANCE;
@@ -547,8 +543,8 @@ public class BasicTeleopLM1 extends OpMode {
         return Math.max(0, launcherTargetVelocity + TELEOP_SHOT_TRIM_TPS);
     }
 
-    // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -25 = 25 slower.
-    public static int TELEOP_SHOT_TRIM_TPS = -25;
+    // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -75 = 75 slower.
+    public static int TELEOP_SHOT_TRIM_TPS = -75;
 
     // Change the flywheel target, kept between 0 and the max.
     void changeLauncherTarget(int amount) {

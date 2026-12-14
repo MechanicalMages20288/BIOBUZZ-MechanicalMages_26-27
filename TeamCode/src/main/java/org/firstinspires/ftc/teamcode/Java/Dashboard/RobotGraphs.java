@@ -114,10 +114,10 @@ public class RobotGraphs {
         packet.put("Flywheel Commanded RPM", commanded * RPM);
         packet.put("Flywheel Actual RPM", actual * RPM);
         packet.put("Flywheel Error RPM", (target - actual) * RPM);
-        // What the hub's PIDF works out to (it doesn't report its real output).
-        double power = (voltageComp.f() * commanded + LauncherVoltageComp.P * (commanded - actual)) / 32767;
+        // With the PIDF it's worked out, because the hub doesn't report its real output.
+        double power = HybridFlywheel.BANG_BANG ? control.power() : (voltageComp.f() * commanded + LauncherVoltageComp.P * (commanded - actual)) / 32767;
         packet.put("Flywheel Power % (est)", 100 * Math.max(-1, Math.min(1, power)));
-        packet.put("Flywheel Mode (0 off 1 full 2 pidf 3 coast)", control.mode().ordinal());
+        packet.put("Flywheel Mode (0 off 1 full 2 pidf 3 coast 4 hold)", control.mode().ordinal());
         packet.put("Flywheel F", voltageComp.f());
         packet.put("Firing (0/1000)", firing ? 1000 : 0);
     }

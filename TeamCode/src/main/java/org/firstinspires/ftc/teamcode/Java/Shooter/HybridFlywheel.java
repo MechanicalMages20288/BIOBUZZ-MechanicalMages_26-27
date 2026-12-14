@@ -1,9 +1,20 @@
 package org.firstinspires.ftc.teamcode.Java.Shooter;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 /*
- * Hybrid bang-bang + PIDF flywheel control.
+ * Flywheel control. BANG_BANG picks which kind:
+ *
+ * BANG_BANG = true (used now): no PIDF, the code sets the motor power itself.
+ *   FULL   once the wheel drops FULL_DROP below the target: full power until it's back at the target
+ *   HOLD   the rest of the time: KV x target, just under what's needed to stay at that speed
+ *   COAST  COAST_ON or more above the target: no power
+ *   KV too high = the wheel sits above the target and never reads "ready": lower it.
+ *   KV too low  = bigger speed wobble: raise it.
+ *
+ * BANG_BANG = false: the hybrid, bang-bang + PIDF.
  *
  *   FULL   wheel is FULL_ON or more below target: full motor power (spin-up, and the moment a
  *          ball slows the wheel). Ends FULL_OFF before the target so it doesn't overshoot.
@@ -14,7 +25,7 @@ import com.acmerobotics.dashboard.config.Config;
  * FULL and COAST are done by changing the speed sent to setVelocity(), not by switching the motor
  * mode, so there's no hiccup between them and the PIDF stays loaded.
  *
- * ENABLED = false goes back to the old control (PIDF + FireFeedforward boost), unchanged.
+ * ENABLED = false (with BANG_BANG = false) goes back to the old control (PIDF + FireFeedforward boost), unchanged.
  *
  * Every number here can be changed live in FTC Dashboard (Config > HybridFlywheel). Dashboard
  * changes are lost when the app restarts, so copy good values into this file.
@@ -27,6 +38,16 @@ import com.acmerobotics.dashboard.config.Config;
  */
 @Config
 public class HybridFlywheel {
+
+    public static boolean BANG_BANG = true;
+
+    // How far the speed must drop (ticks/s) before full power kicks in. Keep it under 50, the
+    // "ready to fire" tolerance, or READY will flicker.
+    public static double FULL_DROP = 40;
+
+    // Holding power per tick/s. Full power tops out near 2279 ticks/s, so exact would be 0.00044;
+    // this is 7% less on purpose, so the wheel can't settle above the target.
+    public static double KV = 0.00041;
 
     public static boolean ENABLED = true;
 
@@ -42,11 +63,13 @@ public class HybridFlywheel {
     // Far above any shot speed, so the hub's PIDF output is pinned at 100%.
     private static final int FULL_POWER_COMMAND = 2800;
 
-    public enum Mode { OFF, FULL, PIDF, COAST }
+    public enum Mode { OFF, FULL, PIDF, COAST, HOLD }
 
     private final FireFeedforward fireFeedforward;
     private Mode mode = Mode.OFF;
     private boolean ballSeen = false;
+    private double power = 0; // bang-bang motor power
+    private boolean pushing = false; // bang-bang is at full power until the target is reached
 
     // feedforward: the FireFeedforward boost used when ENABLED is false.
     public HybridFlywheel(double feedforward) {
@@ -54,12 +77,52 @@ public class HybridFlywheel {
     }
 
     /*
-     * Call once per loop. Returns the speed to send to launcher.setVelocity().
+     * Call once per loop: runs the launcher motor. Returns the speed asked for, for the graphs.
      *   target  the speed this shot needs
      *   actual  launcher.getVelocity()
      *   firing  true while balls are being fed in
      */
-    public int command(int target, double actual, boolean firing) {
+    public int drive(DcMotorEx launcher, LauncherVoltageComp voltageComp, int target, double actual, boolean firing) {
+        int command = command(target, actual, firing); // also records the burst stats
+        if (!BANG_BANG) {
+            launcher.setVelocity(command);
+            return command;
+        }
+        if (target <= 0) {
+            mode = Mode.OFF;
+            power = 0;
+        } else if (actual <= target - FULL_DROP || (pushing && actual < target)) {
+            mode = Mode.FULL;
+            power = 1;
+        } else if (actual >= target + COAST_ON) {
+            mode = Mode.COAST;
+            power = 0;
+        } else {
+            mode = Mode.HOLD;
+            // More power on a low battery, same scaling as the PIDF's F.
+            power = Math.min(1, KV * target * voltageComp.f() / LauncherVoltageComp.BASE_F);
+        }
+        // In this mode setPower() is plain motor power. The encoder still reads speed.
+        if (launcher.getMode() != DcMotor.RunMode.RUN_WITHOUT_ENCODER) {
+            launcher.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
+        pushing = mode == Mode.FULL;
+        launcher.setPower(power);
+        return Math.max(0, target);
+    }
+
+    // Motor power the bang-bang control is using, 0 to 1.
+    public double power() {
+        return power;
+    }
+
+    /*
+     * The hybrid / old control. Returns the speed to send to launcher.setVelocity().
+     *   target  the speed this shot needs
+     *   actual  launcher.getVelocity()
+     *   firing  true while balls are being fed in
+     */
+    private int command(int target, double actual, boolean firing) {
         // Always updated: it also records the burst stats shown on telemetry.
         int oldCommand = fireFeedforward.command(target, actual, firing);
         if (!ENABLED) {
@@ -102,6 +165,9 @@ public class HybridFlywheel {
 
     // One line for telemetry.
     public String status() {
+        if (BANG_BANG) {
+            return String.format("bang-bang: %s (%.0f%%)", mode, power * 100);
+        }
         if (!ENABLED) {
             return fireFeedforward.boosting()
                     ? String.format("old PIDF, boost +%.0f ticks/s", fireFeedforward.boost()) : "old PIDF";

@@ -227,7 +227,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double AIM_TOLERANCE_DEG = 3;
     public static double LAUNCHER_TOLERANCE = 50;
     // Fixed shot speed (ticks/s), same launcher PIDF (F = 14.4) and fire feedforward as the teleop.
-    public static double SHOT_VELOCITY = 1520;
+    public static double SHOT_VELOCITY = 1470;
 
     private Follower follower;
     private Limelight3A limelight;
@@ -347,15 +347,14 @@ public abstract class PedroAutoLM1 extends OpMode {
         HybridFlywheel control = stepIndex == 0 ? firstShotControl : flywheelControl;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
-        int commanded = control.command((int) Math.round(flywheelTarget), actual, firing);
-        launcher.setVelocity(commanded);
+        int commanded = control.drive(launcher, launcherVoltage, (int) Math.round(flywheelTarget), actual, firing);
         if (keepIntaking && intakePower == 0) {
             intakePower = INTAKE_POWER;
         }
         intake.setPower(intakePower);
         transfer.setPower(transferPower);
 
-        // Hand the position to RedTeleopLM1 / BlueTeleopLM1.
+        // Hand the position to RedTeleopLM2 / BlueTeleopLM2.
         Pose p = follower.pose();
         PoseStorage.save(p, alliance());
 

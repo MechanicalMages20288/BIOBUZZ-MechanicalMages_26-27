@@ -9,7 +9,7 @@ import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
  * then intakes from the flower near the far wall, comes back to the same spot, shoots again
  * and parks. Logic is in FarWallTagAutoLM1.
  */
-@Autonomous(name = "RedFarWallFlowerAutoLM1", group = "LM1", preselectTeleOp = "LimelightOnlyTeleopRedLM1")
+@Autonomous(name = "RedFarWallFlowerAutoLM1", group = "LM1", preselectTeleOp = "RedTeleopLM2")
 public class RedFarWallFlowerAutoLM1 extends FarWallTagAutoLM1 {
     @Override
     protected FieldLM1.Alliance alliance() {

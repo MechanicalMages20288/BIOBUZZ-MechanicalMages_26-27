@@ -7,7 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.Java.Field.LimelightFieldLocalizer;
 
 /*
- * Shared code for LimelightOnlyTeleopRedLM1 / LimelightOnlyTeleopBlueLM1 (the main teleop).
+ * Shared code for RedTeleopLM2 / BlueTeleopLM2 (the main teleop).
  *
  * Same controls and features as the other LM1 teleops (tap-A auto-aim, X cell override, auto
  * flywheel speed, fire feedforward).
