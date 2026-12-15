@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 
 /*
- * Blue garden + 2 flowers auto WITH the hive check: start next to the garden, shoot the preloads, garden (corner) intake,
+ * Blue garden + 2 flowers auto WITH the hive check: shoot the preloads from START (58, 12), garden (corner) intake,
  * up the side to the far shot spot, check the far cell is tipped up (tags seen) and shoot,
  * top flower + shoot, down the side to the side flower, back up + shoot, park.
  * Far cell not tipped -> drive down the middle lane, shoot the preload cell from the start,
@@ -25,11 +25,6 @@ public class BlueHiveCheckGarden2xFlowerAutoLM1 extends PedroAutoLM1 {
 
     @Override
     protected boolean gardenAndBothFlowers() {
-        return true;
-    }
-
-    @Override
-    protected boolean startAtGarden() {
         return true;
     }
 }

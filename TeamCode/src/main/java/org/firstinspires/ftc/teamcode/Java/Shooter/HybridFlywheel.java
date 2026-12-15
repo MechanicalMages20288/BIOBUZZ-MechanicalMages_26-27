@@ -57,6 +57,15 @@ public class HybridFlywheel {
     public static double COAST_ON = 100;
     public static double COAST_OFF = 40;
 
+    // Volley mode (bang-bang only; the Pedro autos turn it on, the teleop doesn't):
+    //   not firing: full power once AUTO_FULL_DROP below target (not FULL_DROP), so the wheel
+    //               waits right near the target instead of 0-40 under it (ball 1 was short).
+    //   firing:     full power the whole volley unless AUTO_FIRE_FULL_UNTIL or more above target,
+    //               so the wheel recovers as fast as it can between balls (ball 4 was short).
+    public static double AUTO_FULL_DROP = 15;
+    public static double AUTO_FIRE_FULL_UNTIL = 20;
+    public boolean volleyMode = false;
+
     // Extra target speed for the rest of a burst once the first ball has slowed the wheel.
     public static double BURST_EXTRA = 0;
 
@@ -88,10 +97,14 @@ public class HybridFlywheel {
             launcher.setVelocity(command);
             return command;
         }
+        double fullDrop = volleyMode ? AUTO_FULL_DROP : FULL_DROP;
         if (target <= 0) {
             mode = Mode.OFF;
             power = 0;
-        } else if (actual <= target - FULL_DROP || (pushing && actual < target)) {
+        } else if (volleyMode && firing && actual < target + AUTO_FIRE_FULL_UNTIL) {
+            mode = Mode.FULL;
+            power = 1;
+        } else if (actual <= target - fullDrop || (pushing && actual < target)) {
             mode = Mode.FULL;
             power = 1;
         } else if (actual >= target + COAST_ON) {

@@ -165,7 +165,7 @@ public class BasicTeleopLM1 extends OpMode {
      */
     public static String FLOWER_SERVO_NAME = "servo";
     public static double FLOWER_UP_POSITION = 0.641;
-    public static double FLOWER_DOWN_POSITION = 0.010;
+    public static double FLOWER_DOWN_POSITION = 0.015;
     boolean flowerDown = false;
     boolean xWasDown = false;
 
@@ -306,6 +306,13 @@ public class BasicTeleopLM1 extends OpMode {
         double forward = deadband(-gamepad1.left_stick_y);
         double strafe = deadband(gamepad1.left_stick_x);
         double rotate = turnCommand(forward, strafe, gamepad1.right_stick_x);
+        // Gamepad 2 bumpers: small aim nudge while held (left bumper turns left, right turns right).
+        if (gamepad2.left_bumper) {
+            rotate -= NUDGE_TURN_POWER;
+        }
+        if (gamepad2.right_bumper) {
+            rotate += NUDGE_TURN_POWER;
+        }
         mecanumDrive(forward, strafe, rotate);
 
         /*
@@ -545,6 +552,9 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -75 = 75 slower.
     public static int TELEOP_SHOT_TRIM_TPS = -75;
+
+    // Gamepad 2 bumpers turn the robot slowly at this power while held (fine aim adjust).
+    public static double NUDGE_TURN_POWER = 0.2;
 
     // Change the flywheel target, kept between 0 and the max.
     void changeLauncherTarget(int amount) {

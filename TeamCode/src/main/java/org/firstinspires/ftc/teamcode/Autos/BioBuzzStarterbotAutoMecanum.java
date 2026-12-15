@@ -67,8 +67,8 @@ public class BioBuzzStarterbotAutoMecanum extends OpMode {
      * Launcher speeds in encoder ticks per second (same units as the teleop).
      * 1650 ticks/s is about 3540 RPM. Tuned with FlywheelPIDFTuner.
      */
-    public final int LAUNCHER_TARGET_VELOCITY = 1540;
-    public final int LAUNCHER_MIN_VELOCITY = 1550;
+    public final int LAUNCHER_TARGET_VELOCITY = 1515; // was 1540 (-25)
+    public final int LAUNCHER_MIN_VELOCITY = 1525; // was 1550 (-25)
 
     /*
      * Start feeding once the launcher is at speed, OR after this many seconds of spin-up,

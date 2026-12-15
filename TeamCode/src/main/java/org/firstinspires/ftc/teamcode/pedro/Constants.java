@@ -47,11 +47,17 @@ public class Constants {
     */
 
 
+    /*
+     * LM2 config turned around 180 deg so the INTAKE is the front (it had the shooter as the
+     * front, but the autos, teleop and Limelight all use intake = front). Diagonal motors
+     * swapped and every direction flipped. Was: FL rightBackDrive REV, FR leftBackDrive FWD,
+     * BL rightFrontDrive REV, BR leftFrontDrive FWD.
+     */
     public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
-        c.frontLeftName.set("rightBackDrive");
-        c.frontRightName.set("leftBackDrive");
-        c.backLeftName.set("rightFrontDrive");
-        c.backRightName.set("leftFrontDrive");
+        c.frontLeftName.set("leftFrontDrive");
+        c.frontRightName.set("rightFrontDrive");
+        c.backLeftName.set("leftBackDrive");
+        c.backRightName.set("rightBackDrive");
         c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);
         c.frontRightDirection.set(DcMotorSimple.Direction.FORWARD);
         c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);
@@ -66,10 +72,12 @@ public class Constants {
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set("pinpoint");
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        c.xPodOffset.set(4.0555503424697035);
-        c.yPodOffset.set(4.473077969288263);
-        c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
-        c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
+        // Turned around 180 deg with the drivetrain (intake = front): offsets negated and both
+        // pod directions flipped. Was: x 4.0556, y 4.4731, X pod FORWARD, Y pod REVERSED.
+        c.xPodOffset.set(-4.0555503424697035);
+        c.yPodOffset.set(-4.473077969288263);
+        c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
+        c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
         c.offsetUnits.set(DistanceUnit.INCH);
     });

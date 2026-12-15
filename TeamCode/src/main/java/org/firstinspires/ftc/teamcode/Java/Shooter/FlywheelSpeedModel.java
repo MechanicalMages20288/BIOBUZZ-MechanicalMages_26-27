@@ -25,9 +25,9 @@ public final class FlywheelSpeedModel {
 
     /*
      * Ball exit angle, up from the floor. The hood measures ~82 deg, but shots behaved like a
-     * flatter launch (close shots short, far shots long at 82), so the model uses 78 deg.
+     * flatter launch (close shots short, far shots long at 82), so the model used 78 deg; now 73.
      */
-    public static double LAUNCH_ANGLE_DEG = 78;
+    public static double LAUNCH_ANGLE_DEG = 73;
 
     // Height the ball leaves the flywheel.
     public static double LAUNCH_HEIGHT_IN = 7;
