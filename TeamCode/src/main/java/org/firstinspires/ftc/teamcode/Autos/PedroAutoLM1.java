@@ -94,6 +94,14 @@ public abstract class PedroAutoLM1 extends OpMode {
      */
     public static double[] START = {58, 12, -90};
     /*
+     * Garden start (startAtGarden() autos): right next to the garden, from the team's path
+     * (26.8012, 12.3805, 90) -> (27.2829, 17.8019, 47). Those headings point the SHOOTER, ours
+     * point the intake, so they're 180 deg off here. Drives the few inches to GARDEN_SHOT while
+     * turning, shoots the preloads there (the shot fine-tunes the aim), then the garden intake.
+     */
+    public static double[] GARDEN_START = {26.8012, 12.3805, -90};
+    public static double[] GARDEN_SHOT = {27.2829, 17.8019, -133};
+    /*
      * Corner intake. x = 10 pushes the robot's side about 2 in into the red wall (robot is 24 in
      * wide). Pushes go to y = 8, a few inches past where the front meets the audience wall
      * (center y = 12), so the intake presses into the balls; each push gives up after
@@ -194,6 +202,8 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double FLOWER_TRIP_SECONDS_NEEDED = 18;  // up the side + top flower + far shot + park
     // Final limit for EVERY auto: with this much time left, stop everything and go park.
     public static double PARK_AT_SECONDS_LEFT = 1.5;
+    // false = no forced park, the route runs to the end (for testing). Turn back on for matches.
+    public static boolean FORCE_PARK = false;
 
     // ---------- Hive check at the first far-side shot (hive-check autos) ----------
     // Tags and TAG_CONFIRM_LOOPS come from FarWallTagAutoLM1 (same cell, same test).
@@ -295,12 +305,12 @@ public abstract class PedroAutoLM1 extends OpMode {
         transfer.setZeroPowerBehavior(BRAKE);
 
         buildRoute();
-        follower.setPose(pose(START));
+        follower.setPose(startPose());
     }
 
     @Override
     public void init_loop() {
-        Pose s = pose(START);
+        Pose s = startPose();
         telemetry.addData("Alliance", alliance());
         telemetry.addData("Place robot at", "x %.0f, y %.0f, heading %.0f deg (back toward the hive)",
                 s.x(), s.y(), Math.toDegrees(s.heading()));
@@ -310,7 +320,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     @Override
     public void start() {
         // Set again at START in case the Pinpoint was still resetting during INIT.
-        follower.setPose(pose(START));
+        follower.setPose(startPose());
         autoTimer.reset();
         // Servo doesn't move until START.
         flowerServo.setPosition(BasicTeleopLM1.FLOWER_UP_POSITION);
@@ -321,11 +331,11 @@ public abstract class PedroAutoLM1 extends OpMode {
         follower.update();
         intakePower = 0;
         // Slow backward hold only after the first shot (step 0); off before/during it.
-        transferPower = stepIndex == 0 ? 0 : TRANSFER_HOLD_POWER;
+        transferPower = stepIndex <= firstShotIndex() ? 0 : TRANSFER_HOLD_POWER;
         firing = false;
 
         // Final limit: 2 s left and not parking yet -> drop the rest of the route and go park.
-        if (!finalPark && timeLeft() <= PARK_AT_SECONDS_LEFT
+        if (FORCE_PARK && !finalPark && timeLeft() <= PARK_AT_SECONDS_LEFT
                 && stepIndex < steps.size() && !steps.get(stepIndex).isPark) {
             startFinalPark();
         }
@@ -344,7 +354,7 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
         }
 
-        HybridFlywheel control = stepIndex == 0 ? firstShotControl : flywheelControl;
+        HybridFlywheel control = stepIndex <= firstShotIndex() ? firstShotControl : flywheelControl;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
         int commanded = control.drive(launcher, launcherVoltage, (int) Math.round(flywheelTarget), actual, firing);
@@ -420,6 +430,10 @@ public abstract class PedroAutoLM1 extends OpMode {
      * rest of the route: addNormalRoute() (tag gone) or addShootAgainRoute() (tag still there).
      */
     private void buildRoute() {
+        if (startAtGarden()) {
+            // Spins up on the way, so it's ready to shoot when it gets there.
+            steps.add(new Drive("To the garden shot spot", pose(GARDEN_SHOT), null, false, cell(SHOT_AUDIENCE_CELL)));
+        }
         steps.add(new Shoot("Shoot preloads from start", cell(SHOT_AUDIENCE_CELL)));
         if (useTagCheck()) {
             steps.add(new CheckPreloadCellTags("Watch preload cell tags"));
@@ -427,6 +441,23 @@ public abstract class PedroAutoLM1 extends OpMode {
             routeNote = "normal route (no tag check)";
             addNormalRoute();
         }
+    }
+
+    /*
+     * false: start at START. true (Red/BlueHiveCheckGarden2xFlowerAutoLM1): start at GARDEN_START,
+     * drive to GARDEN_SHOT and shoot the preloads there, then the garden intake.
+     */
+    protected boolean startAtGarden() {
+        return false;
+    }
+
+    protected Pose startPose() {
+        return pose(startAtGarden() ? GARDEN_START : START);
+    }
+
+    // Step number of the preload shot (the garden start drives there first).
+    private int firstShotIndex() {
+        return startAtGarden() ? 1 : 0;
     }
 
     /*
@@ -443,6 +474,15 @@ public abstract class PedroAutoLM1 extends OpMode {
      * cell instead.
      */
     protected boolean useHiveCheck() {
+        return false;
+    }
+
+    /*
+     * true (Red/BlueHiveCheckGarden2xFlowerAutoLM1): garden intake first (like RedAutoLM1), then
+     * the hive check at the far shot spot, then BOTH flowers: top flower + shot, then the side
+     * flower + shot. Use with sideFlowerInsteadOfWall() = false and useHiveCheck() = true.
+     */
+    protected boolean gardenAndBothFlowers() {
         return false;
     }
 
@@ -473,6 +513,13 @@ public abstract class PedroAutoLM1 extends OpMode {
         steps.add(new Drive("Back to shot spot", finalShotPose(), null, false, null));
         steps.add(new Shoot("Flower shot", finalCell));
 
+        if (gardenAndBothFlowers()) {
+            // Second flower: down the red side to the side flower, then back up to the same
+            // far shot spot and shoot the far cell again.
+            addSideFlowerFromFarSide();
+            steps.add(new Shoot("Side flower shot", finalCell));
+        }
+
         // Park: straight into the park zone, keeping the same heading so there's no turn.
         steps.add(new Drive("Park", pose(PARK), null, false, null).park());
     }
@@ -489,6 +536,13 @@ public abstract class PedroAutoLM1 extends OpMode {
         steps.add(new Drive("Down the middle lane", pose(MIDDLE_LANE_BOTTOM), null, false, null).passThrough());
         steps.add(new Drive("To the preload shot spot", pose(START), null, false, null));
         steps.add(new Shoot("Shoot preload cell", cell(SHOT_AUDIENCE_CELL), SHOT_2_MIN_SPIN_UP_SECONDS));
+        if (gardenAndBothFlowers()) {
+            // Far cell wasn't tipped, so the top flower is skipped; the side flower is close to
+            // the start, so grab it and shoot the preload cell again from START.
+            addFlowerIntake("side flower", SIDE_FLOWER_APPROACH, SIDE_FLOWER_INTAKE, SIDE_FLOWER_BACK_UP_IN);
+            steps.add(new Drive("Back to start", pose(START), null, false, null));
+            steps.add(new Shoot("Side flower shot (preload cell)", cell(SHOT_AUDIENCE_CELL)));
+        }
         addParkFromNearSide();
     }
 
@@ -522,6 +576,21 @@ public abstract class PedroAutoLM1 extends OpMode {
                 steps.add(new Drive("Park", pose(PARK), null, false, null).park());
             }));
         }));
+    }
+
+    /*
+     * From the far shot spot: down the red side (front first, the same lane the route uses to
+     * come up), intake the side flower, then back up the side (paths 3-5) to the far shot spot.
+     */
+    private void addSideFlowerFromFarSide() {
+        steps.add(new Drive("Down the side (to point 4)", pose(new double[]{POINT_4[0], POINT_4[1], -90}),
+                null, false, null).passThrough());
+        steps.add(new Drive("Down the side (to point 3)", pose(new double[]{POINT_3[0], POINT_3[1], -90}),
+                null, false, null).passThrough());
+        addFlowerIntake("side flower", SIDE_FLOWER_APPROACH, SIDE_FLOWER_INTAKE, SIDE_FLOWER_BACK_UP_IN);
+        steps.add(new Drive("Path 3 (back up the side)", pose(POINT_3), null, false, null).passThrough());
+        steps.add(new Drive("Path 4 (up the side)", pose(POINT_4), null, false, null));
+        steps.add(new Drive("Path 5 (to final shot)", finalShotPose(), point(PATH_5_BEND), false, null));
     }
 
     // Park from the audience half: up the red side (shooter first, no turning), then into PARK.
@@ -691,8 +760,8 @@ public abstract class PedroAutoLM1 extends OpMode {
         boolean feeding;
 
         final double minSpinUp;
-        // The first step of every route is the preload shot; only the later shots get cut.
-        final boolean preload = steps.isEmpty();
+        // The first shot of every route is the preload shot; only the later shots get cut.
+        final boolean preload = steps.stream().noneMatch(s -> s instanceof Shoot);
 
         Shoot(String name, Pose cell) {
             this(name, cell, MIN_SPIN_UP_SECONDS);
