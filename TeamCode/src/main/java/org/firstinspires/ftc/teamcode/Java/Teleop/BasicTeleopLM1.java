@@ -31,6 +31,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -143,7 +144,13 @@ public class BasicTeleopLM1 extends OpMode {
     // Raises the flywheel target during a burst so balls 2-4 land with ball 1.
     // Boost used only when HybridFlywheel.ENABLED is false (old control).
     public static double TELEOP_FIRE_FEEDFORWARD = 390;
-    final HybridFlywheel flywheelControl = new HybridFlywheel(TELEOP_FIRE_FEEDFORWARD);
+    final HybridFlywheel flywheelControl = volley(new HybridFlywheel(TELEOP_FIRE_FEEDFORWARD));
+
+    // Same volley mode as the autos: hold near target, full power the whole time firing.
+    private static HybridFlywheel volley(HybridFlywheel control) {
+        control.volleyMode = true;
+        return control;
+    }
     public final int LAUNCHER_MIN_VELOCITY = 1000;
 
     // How close (in ticks/s) the launcher must be to the target to count as "at speed".
@@ -528,8 +535,22 @@ public class BasicTeleopLM1 extends OpMode {
          * FIRE: hold gamepad 2 right trigger to run every stage (intake + transfer) and push balls
          * into the flywheel. This overrides A/B for the intake while held.
          */
+        if (firing && !wasFiring) {
+            fireTimer.reset();
+            feedStarted = false;
+        }
+        wasFiring = firing;
+        if (firing && !feedStarted
+                && (actual >= flywheelTarget() - FEED_START_BELOW_TPS || fireTimer.seconds() > FEED_START_MAX_WAIT)) {
+            feedStarted = true;
+            feedTimer.reset();
+        }
+        boolean paused = feedStarted && FEED_PAUSE_SECONDS > 0
+                && feedTimer.seconds() >= FEED_PAUSE_AT_SECONDS
+                && feedTimer.seconds() < FEED_PAUSE_AT_SECONDS + FEED_PAUSE_SECONDS;
         if (firing) {
-            transferPower = TRANSFER_FEED_POWER;
+            // Waiting for speed or pausing before the last ball: hold the transfer still.
+            transferPower = (feedStarted && !paused) ? TRANSFER_FEED_POWER : 0;
             intakePower = INTAKE_FIRE_POWER;
         } else if (gamepad2.b) {
             // Outtake: run the transfer backward too, pushing balls back out (clears jams).
@@ -552,6 +573,20 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -75 = 75 slower.
     public static int TELEOP_SHOT_TRIM_TPS = -75;
+
+    // Ball 1 / ball 4 fixes (same as the autos), timed from when the fire trigger is pressed:
+    // the transfer waits until the flywheel is no more than FEED_START_BELOW_TPS under target
+    // (at most FEED_START_MAX_WAIT seconds), then feeds; FEED_PAUSE_AT_SECONDS into the feed it
+    // stops for FEED_PAUSE_SECONDS so the flywheel catches up before the last ball (0 = off).
+    public static double FEED_START_BELOW_TPS = 10;
+    public static double FEED_START_MAX_WAIT = 0.5;
+    public static double FEED_PAUSE_AT_SECONDS = 0.7;
+    public static double FEED_PAUSE_SECONDS = 0.15;
+
+    private final ElapsedTime fireTimer = new ElapsedTime();
+    private final ElapsedTime feedTimer = new ElapsedTime();
+    private boolean wasFiring = false;
+    private boolean feedStarted = false;
 
     // Gamepad 2 bumpers turn the robot slowly at this power while held (fine aim adjust).
     public static double NUDGE_TURN_POWER = 0.2;
