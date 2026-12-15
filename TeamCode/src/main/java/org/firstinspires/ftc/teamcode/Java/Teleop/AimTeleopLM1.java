@@ -141,6 +141,11 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         return localizer.pose();
     }
 
+    // Position the auto flywheel speed is worked out from (LimelightOnlyAimTeleopLM1 overrides).
+    protected Pose speedPose() {
+        return currentPose();
+    }
+
     // Set the robot's position (start pose, corner buttons).
     protected void setRobotPose(Pose pose) {
         localizer.setPose(pose);
@@ -157,7 +162,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         handleDriverButtons();
 
         // Distance to the target cell, used for auto flywheel speed in flywheelTarget().
-        Pose current = currentPose();
+        Pose current = speedPose();
         if (current != null) {
             distanceToCell = current.distance(chooseCell(current));
         }

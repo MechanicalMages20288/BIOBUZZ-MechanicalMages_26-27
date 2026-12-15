@@ -86,11 +86,16 @@ public final class FlywheelSpeedModel {
 
     private static final double GRAVITY_IN_PER_S2 = 386.09;
 
+    // Closer than this (robot center to cell) uses this distance's speed, the lowest in the
+    // model. Closer, the physics asks for more and more speed, up to full power.
+    public static double CLOSE_LIMIT_IN = 30;
+
     /*
      * Flywheel target (ticks/s) for a shot from this distance (robot center to cell, inches).
-     * Too close to reach the cell at this angle -> MAX_VELOCITY.
+     * Closer than CLOSE_LIMIT_IN -> the speed at CLOSE_LIMIT_IN.
      */
     public static int velocityForDistance(double distanceIn) {
+        distanceIn = Math.max(distanceIn, CLOSE_LIMIT_IN);
         double velocity = rawVelocity(distanceIn);
 
         /*

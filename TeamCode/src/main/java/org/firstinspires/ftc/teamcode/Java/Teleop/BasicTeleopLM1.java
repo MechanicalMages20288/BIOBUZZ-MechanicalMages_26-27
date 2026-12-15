@@ -164,8 +164,8 @@ public class BasicTeleopLM1 extends OpMode {
      * The name must match the robot configuration.
      */
     public static String FLOWER_SERVO_NAME = "servo";
-    public static double FLOWER_UP_POSITION = 0.81;
-    public static double FLOWER_DOWN_POSITION = 0.13;
+    public static double FLOWER_UP_POSITION = 0.641;
+    public static double FLOWER_DOWN_POSITION = 0.010;
     boolean flowerDown = false;
     boolean xWasDown = false;
 
