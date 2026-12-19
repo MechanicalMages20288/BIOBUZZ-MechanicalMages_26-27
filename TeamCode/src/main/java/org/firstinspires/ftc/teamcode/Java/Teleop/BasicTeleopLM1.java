@@ -153,8 +153,9 @@ public class BasicTeleopLM1 extends OpMode {
     }
     public final int LAUNCHER_MIN_VELOCITY = 1000;
 
-    // How close (in ticks/s) the launcher must be to the target to count as "at speed".
-    public final int LAUNCHER_VELOCITY_TOLERANCE = 50;
+    // Counts as "at speed" from this far under the target to this far over it (ticks/s).
+    public static int READY_UNDER_TPS = 50;
+    public static int READY_OVER_TPS = 75;
 
     // Each tap of d-pad right/left changes the target by the small step; up adds the big step.
     public final int LAUNCHER_VELOCITY_STEP = 25;
@@ -172,7 +173,7 @@ public class BasicTeleopLM1 extends OpMode {
      */
     public static String FLOWER_SERVO_NAME = "servo";
     public static double FLOWER_UP_POSITION = 0.641;
-    public static double FLOWER_DOWN_POSITION = 0.015;
+    public static double FLOWER_DOWN_POSITION = 0.018;
     boolean flowerDown = false;
     boolean xWasDown = false;
 
@@ -529,7 +530,8 @@ public class BasicTeleopLM1 extends OpMode {
         commanded = flywheelControl.drive(launcher, launcherVoltage, flywheelTarget(), actual, firing);
 
         // Check whether the launcher is at its target velocity (shown on telemetry as ready/not ready).
-        launcherAtSpeed = Math.abs(actual - flywheelTarget()) <= LAUNCHER_VELOCITY_TOLERANCE;
+        double speedError = actual - flywheelTarget();
+        launcherAtSpeed = speedError >= -READY_UNDER_TPS && speedError <= READY_OVER_TPS;
 
         /*
          * FIRE: hold gamepad 2 right trigger to run every stage (intake + transfer) and push balls
@@ -538,19 +540,37 @@ public class BasicTeleopLM1 extends OpMode {
         if (firing && !wasFiring) {
             fireTimer.reset();
             feedStarted = false;
+            recovering = false;
+            recoverArmed = true;
         }
         wasFiring = firing;
+        int target = flywheelTarget();
         if (firing && !feedStarted
-                && (actual >= flywheelTarget() - FEED_START_BELOW_TPS || fireTimer.seconds() > FEED_START_MAX_WAIT)) {
+                && (actual >= target - FEED_START_BELOW_TPS || fireTimer.seconds() > FEED_START_MAX_WAIT)) {
             feedStarted = true;
-            feedTimer.reset();
         }
-        boolean paused = feedStarted && FEED_PAUSE_SECONDS > 0
-                && feedTimer.seconds() >= FEED_PAUSE_AT_SECONDS
-                && feedTimer.seconds() < FEED_PAUSE_AT_SECONDS + FEED_PAUSE_SECONDS;
+        if (firing && feedStarted && WAIT_FOR_SPEED) {
+            boolean nearTarget = actual >= target - RECOVER_BELOW_TPS;
+            if (recovering) {
+                // Wheel back up (or waited long enough): feed the next ball.
+                if (nearTarget || recoverTimer.seconds() > RECOVER_MAX_WAIT) {
+                    recovering = false;
+                    recoverArmed = nearTarget; // timed out: don't stop again until it recovers
+                }
+            } else if (nearTarget) {
+                recoverArmed = true;
+            } else if (recoverArmed && actual <= target - RECOVER_DIP_TPS) {
+                // A ball just left and slowed the wheel: hold the next one until it recovers.
+                recovering = true;
+                recoverArmed = false;
+                recoverTimer.reset();
+            }
+        } else {
+            recovering = false;
+        }
         if (firing) {
-            // Waiting for speed or pausing before the last ball: hold the transfer still.
-            transferPower = (feedStarted && !paused) ? TRANSFER_FEED_POWER : 0;
+            // Waiting for speed (first ball, or recovering between balls): hold the transfer still.
+            transferPower = (feedStarted && !recovering) ? TRANSFER_FEED_POWER : 0;
             intakePower = INTAKE_FIRE_POWER;
         } else if (gamepad2.b) {
             // Outtake: run the transfer backward too, pushing balls back out (clears jams).
@@ -572,21 +592,26 @@ public class BasicTeleopLM1 extends OpMode {
     }
 
     // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -75 = 75 slower.
-    public static int TELEOP_SHOT_TRIM_TPS = -75;
+    public static int TELEOP_SHOT_TRIM_TPS = -95;
 
-    // Ball 1 / ball 4 fixes (same as the autos), timed from when the fire trigger is pressed:
-    // the transfer waits until the flywheel is no more than FEED_START_BELOW_TPS under target
-    // (at most FEED_START_MAX_WAIT seconds), then feeds; FEED_PAUSE_AT_SECONDS into the feed it
-    // stops for FEED_PAUSE_SECONDS so the flywheel catches up before the last ball (0 = off).
+    // Shooting fixes. Ball 1: when the fire trigger is pressed, the transfer waits until the
+    // flywheel is no more than FEED_START_BELOW_TPS under target (at most FEED_START_MAX_WAIT s).
+    // Last ball short: WAIT FOR SPEED before every ball. When a ball leaves, the flywheel dips;
+    // once it's RECOVER_DIP_TPS or more under target, the transfer stops until the flywheel is
+    // back within RECOVER_BELOW_TPS of target (at most RECOVER_MAX_WAIT s), then feeds the next.
     public static double FEED_START_BELOW_TPS = 10;
     public static double FEED_START_MAX_WAIT = 0.5;
-    public static double FEED_PAUSE_AT_SECONDS = 0.7;
-    public static double FEED_PAUSE_SECONDS = 0.15;
+    public static boolean WAIT_FOR_SPEED = true;
+    public static double RECOVER_DIP_TPS = 40;
+    public static double RECOVER_BELOW_TPS = 10;
+    public static double RECOVER_MAX_WAIT = 0.25;
 
     private final ElapsedTime fireTimer = new ElapsedTime();
-    private final ElapsedTime feedTimer = new ElapsedTime();
+    private final ElapsedTime recoverTimer = new ElapsedTime();
     private boolean wasFiring = false;
     private boolean feedStarted = false;
+    private boolean recovering = false;
+    private boolean recoverArmed = true; // re-armed once the wheel is back near target
 
     // Gamepad 2 bumpers turn the robot slowly at this power while held (fine aim adjust).
     public static double NUDGE_TURN_POWER = 0.2;

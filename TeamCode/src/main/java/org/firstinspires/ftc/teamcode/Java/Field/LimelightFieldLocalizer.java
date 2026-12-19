@@ -82,6 +82,7 @@ public class LimelightFieldLocalizer {
     private Pose lastReading = null;
     private int lastTagCount = 0;
     private double lastTagDistanceIn = 0;
+    private double lastAgeMs = 0;
     private String status = "starting";
     private int acceptedCount = 0;
     private int rejectedCount = 0;
@@ -114,6 +115,7 @@ public class LimelightFieldLocalizer {
         }
         lastTagCount = result.getBotposeTagCount();
         lastTagDistanceIn = result.getBotposeAvgDist() * METERS_TO_INCHES;
+        lastAgeMs = result.getStaleness() + result.getCaptureLatency() + result.getTargetingLatency();
         if (result.getStaleness() > MAX_STALENESS_MS) {
             status = "old frame";
             return null;
@@ -247,6 +249,11 @@ public class LimelightFieldLocalizer {
 
     public double tagDistanceIn() {
         return lastTagDistanceIn;
+    }
+
+    // How long ago the last reading's picture was taken (ms): camera + processing + waiting time.
+    public double ageMs() {
+        return lastAgeMs;
     }
 
     // True while the pose is being held at the last Limelight position (tags just lost).

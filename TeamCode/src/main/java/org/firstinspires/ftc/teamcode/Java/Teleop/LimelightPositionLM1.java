@@ -55,7 +55,7 @@ public class LimelightPositionLM1 extends OpMode {
      * positive, so behind the middle and to the left are negative. Yaw 180 = facing backward.
      */
     public static final double CAMERA_FORWARD_IN = -3;
-    public static final double CAMERA_RIGHT_IN = -6;
+    public static final double CAMERA_RIGHT_IN = -3.5;
     public static final double CAMERA_UP_IN = 12;
     public static final double CAMERA_PITCH_DEG = 45;
     public static final double CAMERA_ROLL_DEG = 0; // default position: the Limelight text reads flat

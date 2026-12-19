@@ -4,6 +4,7 @@ import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.math.Pose;
 import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
@@ -45,6 +46,10 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     public static double AIM_TOLERANCE_DEG = 2; // within this, it's aligned: stop and brake
     public static double AIM_TIMEOUT_SECONDS = 0.75; // give up turning after this long
 
+    // Auto-aim points this many degrees to the shooter's left of the cell (counterclockwise,
+    // same on both alliances): the shooter is tilted, this cancels it out.
+    public static double AIM_OFFSET_DEG = 10; // was 5
+
     // Any stick pushed past this cancels auto-aim and gives control back to the driver.
     public static double STICK_CANCEL = 0.15;
 
@@ -60,24 +65,36 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     protected Pose startPose;
     protected String poseSource = "";
 
-    private boolean aiming = false;
-    private boolean aligned = false; // last tap of A finished lined up (shown on telemetry)
+    protected boolean aiming = false;
+    protected boolean aligned = false; // last tap of A finished lined up (shown on telemetry)
     private final ElapsedTime aimTimer = new ElapsedTime();
     private double aimStartErrorSign = 0; // which way the robot started turning (0 = not set yet)
     private boolean flipTarget = false;
-    private Pose activeCell = null;
-    private double headingErrorRad = 0;
+    protected Pose activeCell = null;
+    protected double headingErrorRad = 0;
 
     private boolean prevA, prevX, prevDpadLeft, prevDpadRight;
 
     // Auto flywheel speed from distance (gamepad 2 Y toggles it).
-    private boolean autoSpeed = true;
+    protected boolean autoSpeed = true;
     private boolean prevY2 = false;
     private double distanceToCell = 0;
+
+    // Brakes that hold the robot still while shooting (see ShootingBrakes for when they go down).
+    private Servo brakeLeft, brakeRight;
+    private final ShootingBrakes brakes = new ShootingBrakes();
+    private boolean brakesDown = false;
+
+    // Gamepad 2 rumbles once per alignment, when it's lined up AND the flywheel is at speed.
+    public static int READY_RUMBLE_MS = 300;
+    private boolean wasAligned = false;
+    private boolean rumblePending = false;
 
     @Override
     public void init() {
         super.init();
+        brakeLeft = hardwareMap.get(Servo.class, "brakeleft");
+        brakeRight = hardwareMap.get(Servo.class, "brakeright");
         if (usePinpoint()) {
             localizer = new PinpointLocalizer(hardwareMap, Constants.localizerConfig);
 
@@ -110,6 +127,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     @Override
     public void start() {
         super.start();
+        setBrakes(false); // up
         // Set again at START in case the Pinpoint was still resetting during INIT.
         setRobotPose(startPose);
         PoseStorage.clear();
@@ -146,6 +164,11 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         return currentPose();
     }
 
+    // Distance to the goal that the auto flywheel speed uses.
+    protected double speedDistance(Pose current) {
+        return current.distance(chooseCell(current));
+    }
+
     // Set the robot's position (start pose, corner buttons).
     protected void setRobotPose(Pose pose) {
         localizer.setPose(pose);
@@ -164,12 +187,14 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         // Distance to the target cell, used for auto flywheel speed in flywheelTarget().
         Pose current = speedPose();
         if (current != null) {
-            distanceToCell = current.distance(chooseCell(current));
+            distanceToCell = speedDistance(current);
         }
 
         // BasicTeleopLM1 drives and runs the shooter; it calls turnCommand() and
         // flywheelTarget() below.
         super.loop();
+
+        telemetry.addData("Brakes", brakesDown ? "DOWN (holding)" : "UP");
 
         Pose pose = currentPose();
         telemetry.addLine();
@@ -217,12 +242,53 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         packet.put("Aim turning (0/1)", aiming ? 1 : 0);
     }
 
+    /*
+     * Runs every loop after the aim and BEFORE the drive motors get power, so the brakes lift in the
+     * same loop the driver moves a stick.
+     */
+    @Override
+    void mecanumDrive(double forward, double strafe, double rotate) {
+        boolean moving = forward != 0 || strafe != 0
+                || Math.abs(gamepad1.right_stick_x) >= TURN_DEADBAND
+                || gamepad2.left_bumper || gamepad2.right_bumper;
+        boolean trigger = gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
+        setBrakes(brakes.update(aligned, moving, trigger, System.nanoTime() / 1e9));
+
+        // Ready to shoot: just aligned, not driven away or fired since, and the flywheel is at speed.
+        if (aligned && !wasAligned) {
+            rumblePending = true;
+        }
+        wasAligned = aligned;
+        if (moving || trigger) {
+            rumblePending = false;
+        }
+        if (rumblePending && launcherAtSpeed) {
+            gamepad2.rumble(READY_RUMBLE_MS);
+            rumblePending = false;
+        }
+        super.mecanumDrive(forward, strafe, rotate);
+    }
+
+    private void setBrakes(boolean down) {
+        brakesDown = down;
+        brakeLeft.setPosition(down ? ShootingBrakes.LEFT_DOWN : ShootingBrakes.LEFT_UP);
+        brakeRight.setPosition(down ? ShootingBrakes.RIGHT_DOWN : ShootingBrakes.RIGHT_UP);
+    }
+
+    // Gamepad 1 A was tapped (OdometryAimTeleop overrides this with its own lock-on).
+    protected void onAimTap() {
+        aiming = !aiming;
+        aligned = false;
+        aimStartErrorSign = 0;
+        aimTimer.reset();
+    }
+
     private void handleDriverButtons() {
         if (gamepad1.a && !prevA) {
-            aiming = !aiming;
-            aligned = false;
-            aimStartErrorSign = 0;
-            aimTimer.reset();
+            brakes.aimTapped();
+            wasAligned = false;
+            rumblePending = false;
+            onAimTap();
         }
         if (gamepad1.x && !prevX) {
             flipTarget = !flipTarget;
@@ -256,7 +322,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
 
         // Heading that points the robot's BACK at the cell: face the cell, then add 180 deg.
         double angleToCell = Math.atan2(activeCell.y() - pose.y(), activeCell.x() - pose.x());
-        double desiredHeading = angleToCell + Math.PI;
+        double desiredHeading = angleToCell + Math.PI + Math.toRadians(AIM_OFFSET_DEG);
         headingErrorRad = wrapAngle(desiredHeading - pose.heading());
 
         // Moving any stick hands control back to the driver.
@@ -314,7 +380,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     }
 
     // Audience half (y < 72) -> audience-side cell, far half -> far-side cell; X flips it.
-    private Pose chooseCell(Pose pose) {
+    protected Pose chooseCell(Pose pose) {
         boolean audienceHalf = pose.y() < FieldLM1.CENTER;
         if (flipTarget) {
             audienceHalf = !audienceHalf;

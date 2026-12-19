@@ -19,6 +19,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 import org.firstinspires.ftc.teamcode.Java.Field.PoseStorage;
 import org.firstinspires.ftc.teamcode.Java.Dashboard.RobotGraphs;
+import org.firstinspires.ftc.teamcode.Java.Shooter.BallByBallFeed;
 import org.firstinspires.ftc.teamcode.Java.Shooter.HybridFlywheel;
 import org.firstinspires.ftc.teamcode.Java.Teleop.BasicTeleopLM1;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -52,23 +53,20 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
     protected abstract FieldLM1.Alliance alliance();
 
     // ---------- Timing ----------
-    public static double MIN_SPIN_UP_SECONDS = 2.0;  // flywheel always gets at least this long
-    // The flywheel must stay at speed this long before feeding (fully spun up, not passing through).
-    public static double AT_SPEED_HOLD_SECONDS = 0.3;
-    public static double SHOOT_READY_TIMEOUT = 5.0;  // safety net: feed anyway after this long
-    public static double FEED_SECONDS = 3;           // intake + transfer time for all 4 balls
+    // Speed, aim offset, spin-up and timeout are the 2Tip autos' preload shot (PedroAutoLM1 PRELOAD_*).
+    // Feed time for all 4 balls, plus the waits between balls (ball by ball, like the teleop).
+    public static double FEED_SECONDS = 2.5;
     public static double DRIVE_TIMEOUT = 4.0;        // give up on a park leg after this long
     public static double AT_END_INCHES = 2.0;
 
     // ---------- Park route, RED side (x, y in inches). Heading stays -90: shooter first. ----------
     // 1. Slide off the audience wall toward the red wall, clear of the hive.
-    // 2-3. Up the red side (same points as PedroAutoLM1 paths 3 and 4).
-    // 4. Into the loading zone (same spot as PedroAutoLM1.PARK).
+    // 2. Up the red side (PedroAutoLM1 path 3).
+    // 3. Into the side-flower end of the loading zone (same spot as PedroAutoLM1.PARK_RIGHT).
     public static double[][] PARK_ROUTE = {
             {30, 20},
             {26.1485, 63.593},
-            {27.3506, 117.0332},
-            {13, 115}, // 4 in off the wall (18 in wide robot; park must not touch it)
+            {13, 94},
     };
     public static double PARK_HEADING_DEG = -90;
 
@@ -85,8 +83,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
     private final HybridFlywheel flywheelControl = new HybridFlywheel(PedroAutoLM1.AUTO_FIRE_FEEDFORWARD);
     private final ElapsedTime autoTimer = new ElapsedTime();
     private final ElapsedTime stateTimer = new ElapsedTime();
-    private final ElapsedTime atSpeedTimer = new ElapsedTime();
-    private boolean wasAtSpeed = false;
+    private final BallByBallFeed ballFeed = new BallByBallFeed();
 
     private State state = State.SHOOT;
     private Pose startPose;
@@ -100,6 +97,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
     @Override
     public void init() {
         follower = Constants.create(hardwareMap);
+        flywheelControl.volleyMode = true; // same flywheel control as the main autos and the teleop
         // Recalibrate the Pinpoint's gyro. KEEP THE ROBOT STILL during INIT.
         hardwareMap.get(GoBildaPinpointDriver.class, Constants.localizerConfig.name.get()).recalibrateIMU();
 
@@ -122,7 +120,9 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
         cell = alliance() == FieldLM1.Alliance.RED
                 ? FieldLM1.audienceCell(FieldLM1.Alliance.RED)
                 : FieldLM1.farCell(FieldLM1.Alliance.BLUE);
-        aimed = aimPose(startPose, cell);
+        Pose straight = aimPose(startPose, cell);
+        aimed = new Pose(straight.x(), straight.y(),
+                wrap(straight.heading() + Math.toRadians(PedroAutoLM1.PRELOAD_AIM_OFFSET_DEG)));
 
         parkLegs = new Pose[PARK_ROUTE.length];
         for (int i = 0; i < PARK_ROUTE.length; i++) {
@@ -137,7 +137,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
         telemetry.addData("Place robot at", "x %.0f, y %.0f, front against the %s wall, back toward the hive",
                 startPose.x(), startPose.y(), alliance() == FieldLM1.Alliance.RED ? "AUDIENCE" : "FAR");
         telemetry.addData("Shot", "%.0f ticks/s at the %s, %.0f in away",
-                PedroAutoLM1.SHOT_VELOCITY,
+                shotVelocity(),
                 alliance() == FieldLM1.Alliance.RED ? "red audience-side cell" : "blue far-side cell",
                 startPose.distance(cell));
         telemetry.update();
@@ -157,10 +157,10 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
     public void loop() {
         follower.update();
 
-        double intakePower = 0;
-        // Not shooting: transfer turns slowly backward so balls can't slip into the flywheel.
-        // No slow reverse before/while shooting the preloads (same as the other autos); hold after.
-        double transferPower = state == State.SHOOT ? 0 : PedroAutoLM1.TRANSFER_HOLD_POWER;
+        // Before the preloads feed: intake on and the transfer in slow reverse, like the main autos.
+        double intakePower = state == State.SHOOT ? PedroAutoLM1.INTAKE_POWER : 0;
+        double transferPower = state == State.SHOOT ? PedroAutoLM1.PRELOAD_TRANSFER_POWER
+                : PedroAutoLM1.TRANSFER_HOLD_POWER;
         boolean firing = false;
 
         // Final limit: 2 s left and still shooting -> straight to the loading zone (last leg).
@@ -177,27 +177,25 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
                 if (!feeding) {
                     boolean isAimed = Math.abs(Math.toDegrees(wrap(aimed.heading() - follower.pose().heading())))
                             <= PedroAutoLM1.AIM_TOLERANCE_DEG;
-                    boolean atSpeed = Math.abs(launcher.getVelocity() - PedroAutoLM1.SHOT_VELOCITY)
-                            <= PedroAutoLM1.LAUNCHER_TOLERANCE;
-                    if (atSpeed && !wasAtSpeed) {
-                        atSpeedTimer.reset();
-                    }
-                    wasAtSpeed = atSpeed;
-                    boolean steadyAtSpeed = atSpeed && atSpeedTimer.seconds() >= AT_SPEED_HOLD_SECONDS;
-                    boolean spunUp = autoTimer.seconds() >= MIN_SPIN_UP_SECONDS;
-                    boolean gaveUp = stateTimer.seconds() > SHOOT_READY_TIMEOUT;
-                    if ((isAimed && steadyAtSpeed && spunUp) || gaveUp) {
+                    double speedError = launcher.getVelocity() - shotVelocity();
+                    boolean atSpeed = speedError >= -PedroAutoLM1.FEED_START_BELOW_TPS
+                            && speedError <= PedroAutoLM1.LAUNCHER_TOLERANCE;
+                    boolean spunUp = autoTimer.seconds() >= PedroAutoLM1.PRELOAD_MIN_SPIN_UP_SECONDS;
+                    boolean gaveUp = stateTimer.seconds() > PedroAutoLM1.PRELOAD_READY_TIMEOUT;
+                    if ((isAimed && atSpeed && spunUp) || gaveUp) {
                         if (gaveUp) {
                             shotNote = "not aimed / at speed in time, fed anyway";
                         }
                         feeding = true;
+                        ballFeed.reset();
                         stateTimer.reset();
                     }
                 } else {
                     intakePower = PedroAutoLM1.INTAKE_FIRE_POWER;
-                    transferPower = PedroAutoLM1.TRANSFER_FEED_POWER;
+                    boolean holdBall = ballFeed.hold(launcher.getVelocity(), shotVelocity());
+                    transferPower = holdBall ? 0 : PedroAutoLM1.TRANSFER_FEED_POWER;
                     firing = true;
-                    if (stateTimer.seconds() > FEED_SECONDS) {
+                    if (stateTimer.seconds() > FEED_SECONDS + ballFeed.heldSeconds() && !holdBall) {
                         parkLeg = 0;
                         enter(State.PARK);
                         startParkLeg();
@@ -226,7 +224,7 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
                 break;
         }
 
-        double flywheel = state == State.SHOOT ? PedroAutoLM1.SHOT_VELOCITY : 0;
+        double flywheel = state == State.SHOOT ? shotVelocity() : 0;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
         int commanded = flywheelControl.drive(launcher, launcherVoltage, (int) Math.round(flywheel), actual, firing);
@@ -268,11 +266,14 @@ public abstract class PreloadParkAutoLM1 extends OpMode {
         transfer.setPower(0);
     }
 
+    private static double shotVelocity() {
+        return PedroAutoLM1.SHOT_VELOCITY + PedroAutoLM1.PRELOAD_SPEED_TRIM;
+    }
+
     private void enter(State next) {
         state = next;
         stateTimer.reset();
         feeding = false;
-        wasAtSpeed = false;
     }
 
     // Drive the next park leg in a straight line, turning the short way to the park heading.

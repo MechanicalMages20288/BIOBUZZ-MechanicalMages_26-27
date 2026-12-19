@@ -1,0 +1,375 @@
+{
+  "version": "2.0.0",
+  "timestamp": "2026-12-19T17:28:50.000Z",
+  "startPoint": {
+    "x": 86.0,
+    "y": 132.0,
+    "headingDeg": 98.38,
+    "locked": false,
+    "name": "Blue start"
+  },
+  "lines": [
+    {
+      "kind": "atomic",
+      "id": "line-blue-1",
+      "name": "To the garden (clear of the wall)",
+      "endPoint": {
+        "x": 98.0,
+        "y": 124.0
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "linear",
+        "startDeg": 98.38,
+        "endDeg": -0.0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 2800,
+      "waitAfterMs": 0,
+      "waitBeforeName": "Shoot preloads",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-2",
+      "name": "Down to the sweep line",
+      "endPoint": {
+        "x": 112.0,
+        "y": 134.5
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-3",
+      "name": "Up to the balls (half speed)",
+      "endPoint": {
+        "x": 131.0,
+        "y": 134.5
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-4",
+      "name": "Sweep the garden (slow, stops at the wall)",
+      "endPoint": {
+        "x": 136.5,
+        "y": 134.5
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-5",
+      "name": "Garden to far shot",
+      "endPoint": {
+        "x": 97.413,
+        "y": 21.369
+      },
+      "controlPoints": [
+        {
+          "x": 115.0,
+          "y": 44.0
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 0,
+        "endDeg": -60.021
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 1300,
+      "waitBeforeName": "",
+      "waitAfterName": "Check hive + shoot"
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-6",
+      "name": "Back out, flower intake lowers",
+      "endPoint": {
+        "x": 97.413,
+        "y": 23.269
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "linear",
+        "startDeg": -60.021,
+        "endDeg": -90.0
+      },
+      "color": "#D85A30",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-7",
+      "name": "Into the top flower",
+      "endPoint": {
+        "x": 97.413,
+        "y": 11.269
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": -90
+      },
+      "color": "#D85A30",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 800,
+      "waitBeforeName": "",
+      "waitAfterName": "Intake + jiggle"
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-8",
+      "name": "Back out, flower intake lifts",
+      "endPoint": {
+        "x": 97.413,
+        "y": 21.369
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": -90
+      },
+      "color": "#D85A30",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-9",
+      "name": "To the side flower (intake lowers near the end)",
+      "endPoint": {
+        "x": 120.0,
+        "y": 96.0
+      },
+      "controlPoints": [
+        {
+          "x": 114.0,
+          "y": 39.0
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": -60.021,
+        "endDeg": 0.0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 1300,
+      "waitAfterMs": 0,
+      "waitBeforeName": "Turn + shoot",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-10",
+      "name": "Into the side flower",
+      "endPoint": {
+        "x": 132.0,
+        "y": 96.0
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 0
+      },
+      "color": "#D85A30",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 800,
+      "waitBeforeName": "",
+      "waitAfterName": "Intake + jiggle"
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-11",
+      "name": "Back out, flower intake lifts and stays up",
+      "endPoint": {
+        "x": 123.0,
+        "y": 96.0
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "constant",
+        "degrees": 0
+      },
+      "color": "#D85A30",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-12",
+      "name": "Side flower to last shot",
+      "endPoint": {
+        "x": 97.413,
+        "y": 21.369
+      },
+      "controlPoints": [
+        {
+          "x": 114.0,
+          "y": 44.0
+        }
+      ],
+      "heading": {
+        "type": "linear",
+        "startDeg": 0,
+        "endDeg": -60.021
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 1300,
+      "waitBeforeName": "",
+      "waitAfterName": "Last shot"
+    },
+    {
+      "kind": "atomic",
+      "id": "line-blue-13",
+      "name": "Park (flower side)",
+      "endPoint": {
+        "x": 131.0,
+        "y": 50.0
+      },
+      "controlPoints": [],
+      "heading": {
+        "type": "linear",
+        "startDeg": -60.021,
+        "endDeg": -90.0
+      },
+      "color": "#1D9E75",
+      "locked": false,
+      "waitBeforeMs": 0,
+      "waitAfterMs": 0,
+      "waitBeforeName": "",
+      "waitAfterName": ""
+    }
+  ],
+  "shapes": [],
+  "sequence": [
+    {
+      "kind": "path",
+      "lineId": "line-blue-1"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-2"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-3"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-4"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-5"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-6"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-7"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-8"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-9"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-10"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-11"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-12"
+    },
+    {
+      "kind": "path",
+      "lineId": "line-blue-13"
+    }
+  ],
+  "fieldPoints": [
+    {
+      "x": 84.75,
+      "y": 56.2,
+      "color": "#378ADD",
+      "radius": 2
+    },
+    {
+      "x": 84.75,
+      "y": 87.8,
+      "color": "#378ADD",
+      "radius": 2
+    }
+  ],
+  "robot": {
+    "forwardVelocity": 36.5,
+    "strafeVelocity": 33.3,
+    "aVelocity": 3.141592653589793,
+    "kFriction": 0.1,
+    "rLength": 15,
+    "rWidth": 15,
+    "safetyMargin": 1,
+    "maxAcceleration": 50,
+    "maxDeceleration": 42.7
+  },
+  "activePaths": []
+}
