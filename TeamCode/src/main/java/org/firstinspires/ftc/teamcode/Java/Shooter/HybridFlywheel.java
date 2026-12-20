@@ -54,7 +54,9 @@ public class HybridFlywheel {
     // All in ticks/s. Keep FULL_OFF below FULL_ON, and COAST_OFF below COAST_ON.
     public static double FULL_ON = 60;
     public static double FULL_OFF = 35;
-    public static double COAST_ON = 100;
+    // COAST_ON must stay under BasicTeleopLM1.READY_OVER_TPS (75): between the two, the wheel
+    // reads NOT READY but still gets holding power, so it slows down very slowly.
+    public static double COAST_ON = 60;
     public static double COAST_OFF = 40;
 
     // Volley mode (bang-bang only; the Pedro autos turn it on, the teleop doesn't):

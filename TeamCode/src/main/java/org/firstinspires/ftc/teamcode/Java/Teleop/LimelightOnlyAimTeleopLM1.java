@@ -16,8 +16,8 @@ import org.firstinspires.ftc.teamcode.Java.Field.LimelightFieldLocalizer;
  *   - The Pinpoint odometry runs the whole time.
  *   - Every NEW Limelight reading that passes the checks below RELOCALIZES the odometry: the
  *     odometry position is set straight to the Limelight's (no blending).
- *   - In between tag sightings the odometry carries the position, so the auto flywheel speed
- *     always has a distance to work from (it falls back to odometry when no tags are seen).
+ *   - In between tag sightings the odometry carries the position. The auto flywheel speed always
+ *     uses this live position, so it follows the robot as it drives (no hold on the last tag spot).
  *
  * AUTO-AIM (tap A) still only steers by the Limelight: it needs a tag reading from the last
  * AIM_MAX_AGE_SECONDS (0.5 s). If the tags are lost for longer mid-turn, the turn stops.
@@ -29,10 +29,6 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
 
     // Auto-aim only steers by a Limelight reading at most this old (seconds).
     public static double AIM_MAX_AGE_SECONDS = 0.5;
-
-    // Tags lost: keep the flywheel speed from the last tag position for this long (seconds),
-    // then fall back to the odometry position.
-    public static double SPEED_HOLD_SECONDS = 4;
 
     // Reject a single reading that jumps this far from the last good one (within JUMP_WINDOW).
     public static double JUMP_REJECT_IN = 18;
@@ -125,15 +121,6 @@ public abstract class LimelightOnlyAimTeleopLM1 extends AimTeleopLM1 {
     @Override
     protected Pose currentPose() {
         return localizer.pose();
-    }
-
-    // Speed from the last tag position if a tag was seen in the last SPEED_HOLD_SECONDS.
-    @Override
-    protected Pose speedPose() {
-        if (lastGood != null && sinceGood.seconds() <= SPEED_HOLD_SECONDS) {
-            return lastGood;
-        }
-        return currentPose();
     }
 
     // Aim only with a fresh Limelight reading.
