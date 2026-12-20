@@ -86,7 +86,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         return haveTag ? now() - tagTime : Double.POSITIVE_INFINITY;
     }
 
-    private boolean tagsFresh() {
+    protected boolean tagsFresh() {
         return tagAge() <= AIM_MAX_AGE_SECONDS;
     }
 
@@ -109,14 +109,27 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         return tagAge() <= SPEED_HOLD_SECONDS ? distanceIn : super.speedDistance(current); // (see idling())
     }
 
-    // No tags lately (manual speed ignores this).
-    private boolean idling() {
+    // Last distance measured from the tags.
+    protected double tagDistance() {
+        return distanceIn;
+    }
+
+    // No tags lately (manual speed ignores this). NewLimelightOnlyTeleop overrides these three.
+    protected boolean idling() {
         return autoSpeed && tagAge() > SPEED_HOLD_SECONDS;
+    }
+
+    protected int idleSpeed() {
+        return NO_TAG_IDLE_TPS;
+    }
+
+    protected String idleReason() {
+        return "NO TAGS";
     }
 
     @Override
     protected int flywheelTarget() {
-        return idling() ? NO_TAG_IDLE_TPS : super.flywheelTarget();
+        return idling() ? idleSpeed() : super.flywheelTarget();
     }
 
     /*
@@ -186,7 +199,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         telemetry.addLine();
         telemetry.addData("Aiming by", tagsFresh() ? "TAGS"
                 : limelightConnected() ? "ODOMETRY (no hive tags in view)" : "ODOMETRY (LIMELIGHT NOT CONNECTED)");
-        telemetry.addData("Speed from", idling() ? "NO TAGS, " + NO_TAG_IDLE_TPS + " ticks/s"
+        telemetry.addData("Speed from", idling() ? idleReason() + ", " + idleSpeed() + " ticks/s"
                 : autoSpeed ? "tags" : "manual");
         if (haveTag) {
             telemetry.addData("Tags", "%s, %d tag(s), %.2f s ago", cellName, tagCount, tagAge());

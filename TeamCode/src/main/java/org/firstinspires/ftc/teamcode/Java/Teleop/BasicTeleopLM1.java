@@ -155,7 +155,7 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Counts as "at speed" from this far under the target to this far over it (ticks/s).
     public static int READY_UNDER_TPS = 50;
-    public static int READY_OVER_TPS = 75;
+    public static int READY_OVER_TPS = 60;
 
     // Each tap of d-pad right/left changes the target by the small step; up adds the big step.
     public final int LAUNCHER_VELOCITY_STEP = 25;
