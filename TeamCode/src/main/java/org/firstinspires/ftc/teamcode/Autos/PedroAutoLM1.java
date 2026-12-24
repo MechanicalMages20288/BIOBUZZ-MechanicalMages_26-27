@@ -8,6 +8,7 @@ import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
@@ -103,14 +104,17 @@ public abstract class PedroAutoLM1 extends OpMode {
      */
     public static double[] START = {58, 12, -90};
     /*
-     * Garden start (startAtGarden() autos): right next to the garden, from the team's path
-     * (26.8012, 12.3805, 90) -> (27.2829, 17.8019, 47). Those headings point the SHOOTER, ours
-     * point the intake, so they're 180 deg off here. Drives the few inches to GARDEN_SHOT while
-     * turning, shoots the preloads there (the shot fine-tunes the aim), then the garden intake.
+     * Garden start (2Tip autos, START_BY_GARDEN): front (intake) against the audience wall, robot's
+     * garden side lined up with the tile seam at x = 24 (robot is 15 in wide, so its center is at
+     * 31.5). y 12 = touching the wall, same as START. It moves GARDEN_SHOT_OFF_WALL_IN off the
+     * wall, turns to the hive and shoots the preloads there. Turning ~24 deg needs about 2.4 in or
+     * the front corner hits the wall. false = the old START (58, 12).
      */
-    // Team's start (32, 12). The shot spot is the same small move as the team's path, from there.
-    public static double[] GARDEN_START = {32, 12, -90};
-    public static double[] GARDEN_SHOT = {32.5, 17.4, -125};
+    public static boolean START_BY_GARDEN = false;
+    public static double[] GARDEN_START = {31.5, 12, -90};
+    public static double GARDEN_SHOT_OFF_WALL_IN = 3, GARDEN_TURN_AFTER_IN = 2;
+    // From there: finish turning to the garden here, then onto the sweep line.
+    public static double[] GARDEN_START_TURN = {34, 17, 180}, GARDEN_START_APPROACH = {29, 9.5, 180};
     /*
      * Garden intake: the 4 balls sit in a row along the audience wall in the corner. The robot
      * lines up beside the row, facing the red wall (heading 180), and sweeps along the audience
@@ -136,13 +140,13 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double[] GARDEN_BACK_OUT = {24, 9.5, 180};
     public static int INTAKE_PASSES = 1;          // total sweeps into the balls (was 2)
     // Sweeps into the balls drive at this fraction of full speed (the back-out stays full speed).
-    public static double GARDEN_SWEEP_SPEED = 0.6; // was 0.5
+    public static double GARDEN_SWEEP_SPEED = 0.39; // same motor power as 0.6 before the 2026-12-23 Pedro tune
     // After the sweep stops: push this much farther in, harder (ends early at the wall). 0 = off.
     public static double GARDEN_EXTRA_PUSH_IN = 4;
     public static double GARDEN_EXTRA_PUSH_POWER = 0.6;
     public static double GARDEN_EXTRA_PUSH_TIMEOUT = 0.8;
     // Speed along the wall up to GARDEN_SLOW_START (was full speed).
-    public static double GARDEN_APPROACH_SPEED = 0.7; // was 0.6
+    public static double GARDEN_APPROACH_SPEED = 0.45; // same motor power as 0.7 before the 2026-12-23 Pedro tune
     // Long enough that each sweep reaches the wall before it gives up (was 2.0 / 1.5 s).
     public static double FIRST_PUSH_TIMEOUT = 2.75; // first sweep: ~24 in at 60% speed
     public static double SWEEP_TIMEOUT = 2.0;     // later sweeps: ~17 in at 60% speed
@@ -202,6 +206,12 @@ public abstract class PedroAutoLM1 extends OpMode {
     // flower intake and going in.
     // (Was 4: the shot spot itself is 2.1 in farther back now, so this ends at the same place.)
     public static double FLOWER_PRE_BACK_OUT_IN = 1.9;
+    // Garden + 2 flowers autos: jiggle this long, plus the flower wait times.
+    public static double FLOWER_JIGGLE_SECONDS = 0.35;
+    // Meanwhile the flower intake servo goes back and forth between these two (higher = up), this
+    // long at each.
+    public static double[] FLOWER_SERVO_JIGGLE = {0.018, 0.022};
+    public static double FLOWER_SERVO_JIGGLE_SECONDS = 0.15;
     public static double FLOWER_JIGGLE_TIMEOUT = 0.3;    // each turn of the jiggle (left, right, back)
     // Each flower intake is 2 s shorter: slow push 1.5 -> 1.0, wait 1.75 -> 0.75, lower 1.0 -> 0.5.
     public static double FLOWER_SLOW_TIMEOUT = 1.0;      // give up if the flower stops it
@@ -223,6 +233,8 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double SIDE_FLOWER_EXTRA_BACK_UP_IN = 1;
     // Lower for the side flower: this far (straight line) from the top flower shot spot...
     public static double SIDE_LOWER_AFTER_IN = 55;
+    // ...or this far from the preload spot (3 tip autos)...
+    public static double SIDE_LOWER_FROM_PRELOAD_SPOT_IN = 18;
     // ...or this far from START (far cell not tipped): not sooner, the robot is still turning
     // past the audience wall.
     public static double SIDE_LOWER_FROM_START_IN = 36;
@@ -374,6 +386,53 @@ public abstract class PedroAutoLM1 extends OpMode {
     // Fixed shot speed (ticks/s), same launcher PIDF (F = 14.4) and fire feedforward as the teleop.
     public static double SHOT_VELOCITY = 1445; // was 1470: blanket -25 on every auto shot
 
+    // 2Tip autos: true = after the top flower shot, also go to the side flower and shoot once more.
+    // false = preloads, garden + shot, top flower + shot, park.
+    public static boolean SIDE_FLOWER_TRIP = false;
+
+    /*
+     * ---------- 3 tip autos (Red/Blue3TipAutoLM3) ----------
+     * The 2Tip route, then: the partner's 4 preloads, shoot them at the preload cell from the
+     * preload spot, side flower, shoot again from the same spot, then push the partner into the
+     * park zone with our back (parks both robots; partly in the zone counts).
+     * The partner starts against our side wall with its back edge on the tile seam at y = 72 and
+     * its 4 preloads in a row along its field side, touching it (about x 17, y 73.5 to 83.6).
+     */
+    public static double[] PARTNER_LINE_UP = {31, 78.5, 180};
+    public static double[] PARTNER_LINE_UP_BEND = {33, 100}; // from the far shot spot
+    public static double PARTNER_TURN_DONE = 0.7; // facing the partner by this fraction of that drive
+    // Aims through the partner, so it keeps driving and intaking until the partner stops it.
+    public static double[] PARTNER_INTAKE = {8, 78.5, 180};
+    public static double PARTNER_INTAKE_SPEED = 0.5;   // fraction of full speed
+    public static double PARTNER_INTAKE_TIMEOUT = 2.5; // give up if the odometry never says "stopped"
+    public static double PARTNER_INTAKE_WAIT_SECONDS = 0.3; // intake a bit longer once stopped
+    public static double PARTNER_BACK_OFF_IN = 4;      // straight back before turning (corner swing)
+    public static double[] PARTNER_TO_SPOT_BEND = {26, 60}; // from the partner, bowed away from the hive
+    // FAST_FLOWER_EXTRA_WAIT_SECONDS for the side flower of these autos (short on time).
+    public static double THREE_TIP_SIDE_EXTRA_WAIT_SECONDS = 0.1;
+    // Garden to the far shot, bowed out around the partner and its balls.
+    // (two bends: the lane between the partner's balls and the hive frame is only about 28 in wide).
+    public static double[] PARTNER_GARDEN_BEND = {40, 30}, PARTNER_GARDEN_BEND_2 = {24, 85};
+    // The same from the side flower (garden last autos).
+    public static double[] PARTNER_SIDE_BEND = {42, 55}, PARTNER_SIDE_BEND_2 = {26, 100};
+    // Behind the partner (between it and the side flower), back toward it. Then push to this y.
+    public static double[] PUSH_LINE_UP = {9, 61, -90};
+    public static double[] PUSH_BEND = {26, 58};
+    public static double PUSH_TO_Y = 92, PUSH_POWER = 0.8, PARTNER_PUSH_TIMEOUT = 4;
+    public static double PUSH_HEADING_KP = 1.5; // keeps the back square while pushing (power per radian)
+    // Skip ahead to the push when less than this is left: before the side flower, before shooting it,
+    // and before the partner's balls.
+    // The two side flower checks are off for now (0 = never skip); they were 8.5 and 5.4.
+    public static double SIDE_FLOWER_SECONDS_NEEDED = 0, SIDE_SHOT_SECONDS_NEEDED = 0,
+            PARTNER_BALLS_SECONDS_NEEDED = 9.8;
+    // 3rd tip check, at the preload spot with the partner's balls: preload cell tags not seen within
+    // HIVE_CHECK_SECONDS = the far cell (2nd tip) never finished. Then go back around and shoot them
+    // into the far cell instead, and push the partner in (or just park, if there's no time for that).
+    public static double[] BACK_AROUND_BEND = {34, 50}, BACK_AROUND_BEND_2 = {24, 90}; // to the far shot spot
+    public static double[] FAR_TO_PUSH_BEND = {28, 70}, FAR_TO_PUSH_BEND_2 = {28, 45}; // from there, around the partner
+    public static double[] PARK_ABOVE_PARTNER = {13, 112, 90};
+    public static double BACK_AROUND_SECONDS_NEEDED = 5.5, PUSH_FROM_FAR_SECONDS_NEEDED = 4.5;
+
     // ---------- Fast mode (2Tip, HiveCheck2xFlower and LM12xFlower autos) ----------
     // true: every shot after the preloads works like the LM3 teleop (tag aim, speed from the tag
     // distance, FlywheelBrain, VolleyFeeder), and the waits below are shorter. false = the old way.
@@ -381,10 +440,14 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static boolean FAST_MODE = true;
     // Added to the teleop's speed for these shots only (ticks/s). Raise it if they land short.
     public static double FAST_SPEED_TRIM = 0;
+    public static double FAR_SPEED_TRIM = 15; // extra ticks/s on the far cell shots only (fast mode)
     // The tags must point within this of where the odometry says the cell is, or they're ignored.
     public static double TAG_AGREE_DEG = 20, TAG_AGREE_IN = 12;
     // Turning by tags starts once the robot is this close to the shot spot and this slow.
     public static double SPOT_INCHES = 4, SPOT_SPEED = 8, SPOT_TIMEOUT = 0.8;
+    // Same, right after backing out of the top flower: it backs out past the shot spot (so the
+    // flower intake lifts clear of the flower), then comes back to it.
+    public static double FLOWER_SPOT_INCHES = 1.5;
     // Longest from arriving to the first ball (seconds).
     public static double FAST_READY_TIMEOUT = 1.5;
     // A volley ends once this many balls hit the wheel, or none did for FAST_QUIET_SECONDS. Always
@@ -396,13 +459,30 @@ public abstract class PedroAutoLM1 extends OpMode {
     // Keep feeding this long while driving off (POST_SHOT_FEED_SECONDS in the other autos).
     public static double FAST_POST_SHOT_FEED = 0.5;
     // Garden speeds (GARDEN_APPROACH_SPEED and GARDEN_SWEEP_SPEED in the other autos).
-    public static double FAST_GARDEN_APPROACH_SPEED = 0.9, FAST_GARDEN_SWEEP_SPEED = 0.7;
+    public static double FAST_GARDEN_APPROACH_SPEED = 0.58, FAST_GARDEN_SWEEP_SPEED = 0.45; // 0.9, 0.7 before the 2026-12-23 tune
     // The push after the sweep may stop this soon if the robot is already against the wall.
     public static double FAST_PUSH_STALL_MIN = 0.2;
     // Backing out of a flower: start the next move after this many inches instead of stopping first.
     public static double FAST_BACK_OUT_IN = 9;
     // Driving into the top flower: facing it by this fraction of the way in.
-    public static double FAST_FLOWER_TURN_DONE = 0.4;
+    public static double FAST_FLOWER_TURN_DONE = 0.25; // 0.4 before the shot spot moved closer to the flower
+    // Garden to the far shot spot: mecanum is fastest straight ahead, so the robot turns to
+    // face where it's going by this fraction of the way, drives nose-first, and from the second
+    // fraction on turns to the hive. NOSE_FIRST = false: turns slowly the whole way (old).
+    public static boolean NOSE_FIRST = true;
+    public static double NOSE_FIRST_FROM = 0.2, NOSE_FIRST_UNTIL = 0.85;
+    public static double[] NOSE_GARDEN_BEND = {20, 80}; // GARDEN_TO_SHOT_BEND when nose-first
+    // Far shots are taken this much farther from the hive (toward the flower), inches.
+    // At 4 the robot's corner is ~2 in off the flower, so don't go much higher.
+    public static double FAST_FAR_SHOT_FARTHER_IN = 4; // was 2
+    // ...and this much to the side (toward our side wall): also farther from the hive, without getting
+    // closer to the flower.
+    public static double FAST_FAR_SHOT_SIDE_IN = 4;
+    // Farther back than this, the lowered flower intake would hit the flower from the shot spot: then
+    // it lowers while backing off to the line-up spot after the shot, instead of during the shot.
+    public static double LOWER_AT_SHOT_MAX_IN = 2;
+    // Extra intake time at each flower, on top of FLOWER_INTAKE_WAIT_SECONDS.
+    public static double FAST_FLOWER_EXTRA_WAIT_SECONDS = 0.5;
     public static double FAST_FLOWER_LOWER_SECONDS = 0.4; // FLOWER_LOWER_SECONDS in the other autos
 
     private Follower follower;
@@ -540,12 +620,13 @@ public abstract class PedroAutoLM1 extends OpMode {
         }
         intakePower = 0;
         // Before the preloads feed: slow reverse keeps the balls off the flywheel. Shoot overrides it.
-        transferPower = stepIndex <= firstShotIndex() ? PRELOAD_TRANSFER_POWER : TRANSFER_HOLD_POWER;
+        transferPower = stepIndex <= 0 ? PRELOAD_TRANSFER_POWER : TRANSFER_HOLD_POWER;
         firing = false;
 
         // Final limit: PARK_AT_SECONDS_LEFT left and not parking yet -> drop the rest of the route and
         // go park. If it was shooting, it keeps shooting on the way.
-        if (FORCE_PARK && !finalPark && timeLeft() <= PARK_AT_SECONDS_LEFT
+        // Not the 3 tip autos: the partner is in the way of that park (they check the time earlier).
+        if (FORCE_PARK && !threeTip() && !finalPark && timeLeft() <= PARK_AT_SECONDS_LEFT
                 && stepIndex < steps.size() && !steps.get(stepIndex).isPark) {
             startFinalPark();
         }
@@ -581,22 +662,24 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
         }
 
-        HybridFlywheel control = stepIndex <= firstShotIndex() ? firstShotControl : flywheelControl;
+        HybridFlywheel control = stepIndex <= 0 ? firstShotControl : flywheelControl;
         launcherVoltage.update();
         double actual = launcher.getVelocity();
-        boolean teleopWheel = fast() && stepIndex > firstShotIndex();
+        boolean teleopWheel = fast() && stepIndex > 0;
         int commanded;
         if (teleopWheel) {
             commanded = runWheel(actual);
         } else {
             commanded = control.drive(launcher, launcherVoltage, (int) Math.round(flywheelTarget), actual, firing);
         }
-        if ((keepIntaking || INTAKE_WHOLE_AUTO) && intakePower == 0) {
+        // 3 tip autos: not while lining up the preloads (it still runs while they feed).
+        boolean wholeAuto = INTAKE_WHOLE_AUTO && !(threeTip() && stepIndex <= 0);
+        if ((keepIntaking || wholeAuto) && intakePower == 0) {
             intakePower = INTAKE_POWER;
         }
         // Intaking (not shooting): transfer in reverse at 50%, like the teleop. Not before the
         // preload shot, so the preloads aren't pushed back out.
-        if (intakePower != 0 && !firing && stepIndex > firstShotIndex()) {
+        if (intakePower != 0 && !firing && stepIndex > 0) {
             transferPower = TRANSFER_INTAKE_POWER;
         }
         intake.setPower(intakePower);
@@ -698,6 +781,12 @@ public abstract class PedroAutoLM1 extends OpMode {
         return Math.max(0, Math.min(BasicTeleopLM1.LAUNCHER_MAX_VELOCITY, speed));
     }
 
+    // The same for a shot at `cell`: the far cell gets FAR_SPEED_TRIM on top.
+    private double cellSpeed(Pose cell, double distance) {
+        boolean far = cell.distance(cell(FINAL_SHOT_AUDIENCE_CELL)) < 1;
+        return Math.min(BasicTeleopLM1.LAUNCHER_MAX_VELOCITY, teleopSpeed(distance) + (far ? FAR_SPEED_TRIM : 0));
+    }
+
     // Heading that points the shooter at the cell: from the tags, or else from the odometry.
     private double shotHeading(Pose cell) {
         double[] r = robot();
@@ -771,12 +860,18 @@ public abstract class PedroAutoLM1 extends OpMode {
      * rest of the route: addNormalRoute() (tag gone) or addShootAgainRoute() (tag still there).
      */
     private void buildRoute() {
+        Pose preloadCell = cell(SHOT_AUDIENCE_CELL);
+        Shoot preloads = new Shoot("Shoot preloads from start", preloadCell, PRELOAD_MIN_SPIN_UP_SECONDS)
+                .feed(PRELOAD_FEED_SECONDS).aimOffset(PRELOAD_AIM_OFFSET_DEG).speedTrim(PRELOAD_SPEED_TRIM);
         if (startAtGarden()) {
-            // The flywheel spins up from START, during this drive.
-            steps.add(new Drive("To the garden shot spot", pose(GARDEN_SHOT), null, false, null));
+            Pose spot = preloadSpot();
+            preloads.spot = spot;
+            // Same preload speed as from START, changed only by what the teleop's table says the
+            // different distance needs.
+            preloads.speedTrim(PRELOAD_SPEED_TRIM + FlywheelSpeedModel.velocityForDistance(tagDistance(spot, preloadCell))
+                    - FlywheelSpeedModel.velocityForDistance(tagDistance(pose(START), preloadCell)));
         }
-        steps.add(new Shoot("Shoot preloads from start", cell(SHOT_AUDIENCE_CELL), PRELOAD_MIN_SPIN_UP_SECONDS)
-                .feed(PRELOAD_FEED_SECONDS).aimOffset(PRELOAD_AIM_OFFSET_DEG).speedTrim(PRELOAD_SPEED_TRIM));
+        steps.add(preloads);
         if (useTagCheck()) {
             steps.add(new CheckPreloadCellTags("Watch preload cell tags"));
         } else {
@@ -786,20 +881,26 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     /*
-     * false: start at START. true (Red/Blue2TipAuto): start at GARDEN_START,
-     * drive to GARDEN_SHOT and shoot the preloads there, then the garden intake.
+     * false: start at START. true (Red/Blue2TipAuto): start at GARDEN_START, shoot the preloads
+     * just off the wall there, then the garden intake.
      */
     protected boolean startAtGarden() {
-        return false;
+        return START_BY_GARDEN && fast() && gardenAndBothFlowers();
+    }
+
+    // Where the preloads are shot from (before turning to the cell).
+    private Pose preloadSpot() {
+        return startAtGarden() ? besideGardenSpot() : pose(START);
+    }
+
+    // Beside the garden, off the wall. The 3 tip autos shoot the 3rd tip from here wherever they
+    // start, because it's closer to the partner and the side flower than START.
+    private Pose besideGardenSpot() {
+        return pose(new double[]{GARDEN_START[0], GARDEN_START[1] + GARDEN_SHOT_OFF_WALL_IN, GARDEN_START[2]});
     }
 
     protected Pose startPose() {
         return pose(startAtGarden() ? GARDEN_START : START);
-    }
-
-    // Step number of the preload shot (the garden start drives there first).
-    private int firstShotIndex() {
-        return startAtGarden() ? 1 : 0;
     }
 
     /*
@@ -840,13 +941,41 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     // Top flower shot spot, already turned to the far cell (with the shooter tilt).
     private Pose farShotAimedPose() {
+        if (fast()) {
+            double[] spot = topFlowerBackOut();
+            double h = Math.toRadians(spot[2]);
+            return aimedAtFarCell(farther(new double[]{spot[0] + FLOWER_PRE_BACK_OUT_IN * Math.cos(h),
+                    spot[1] + FLOWER_PRE_BACK_OUT_IN * Math.sin(h), spot[2]}));
+        }
         return aimedAtFarCell(topFlowerShotPose());
+    }
+
+    // Fast mode: the first far shot spot is far enough from the flower to lower the intake there.
+    private boolean lowerAtShot() {
+        return fast() && FAST_FAR_SHOT_FARTHER_IN <= LOWER_AT_SHOT_MAX_IN;
+    }
+
+    // Fast mode: a far shot spot moved FAST_FAR_SHOT_FARTHER_IN away from the hive.
+    private Pose farther(double[] spot) {
+        double h = Math.toRadians(spot[2]);
+        return pose(new double[]{spot[0] + FAST_FAR_SHOT_FARTHER_IN * Math.cos(h) - FAST_FAR_SHOT_SIDE_IN,
+                spot[1] + FAST_FAR_SHOT_FARTHER_IN * Math.sin(h), spot[2]});
+    }
+
+    // true (Red/Blue3TipAutoLM3, Red/Blue3TipGardenLastLM3): the 3 tip route, see PARTNER_LINE_UP.
+    protected boolean threeTip() {
+        return false;
+    }
+
+    // Red/Blue3TipGardenLastLM3: 2nd tip = side flower + top flower, 3rd tip = partner's balls + garden.
+    private boolean gardenLast() {
+        return threeTip() && fastTwoFlowers();
     }
 
     // Where the first far shot is taken. Fast mode: the spot it goes into the top flower from, so
     // the flower intake can lower during the shot and there's no backing out afterwards.
     private Pose firstFarPose() {
-        return fast() ? aimedAtFarCell(pose(topFlowerBackOut())) : farShotAimedPose();
+        return fast() ? aimedAtFarCell(farther(topFlowerBackOut())) : farShotAimedPose();
     }
 
     private Pose aimedAtFarCell(Pose spot) {
@@ -865,13 +994,23 @@ public abstract class PedroAutoLM1 extends OpMode {
 
         Pose finalCell = cell(FINAL_SHOT_AUDIENCE_CELL);
         if (fastTwoFlowers()) {
-            steps.add(new Drive("Side flower to the top flower shot spot", firstFarPose(),
-                    point(SIDE_TO_SHOT_BEND), false, null, LONG_DRIVE_TIMEOUT));
+            Drive toFarShot = new Drive("Side flower to the top flower shot spot", firstFarPose(),
+                    point(threeTip() ? PARTNER_SIDE_BEND : SIDE_TO_SHOT_BEND), false, null, LONG_DRIVE_TIMEOUT);
+            if (threeTip()) {
+                toFarShot.bend2 = point(PARTNER_SIDE_BEND_2);
+            }
+            steps.add(toFarShot);
         } else if (gardenAndBothFlowers()) {
             // Garden + 2 flowers: one curve from the garden straight to the top flower shot spot,
             // turning to the far cell on the way. Check the hive and shoot there.
-            steps.add(new Drive("Garden to the top flower shot spot", firstFarPose(),
-                    point(GARDEN_TO_SHOT_BEND), false, null, LONG_DRIVE_TIMEOUT));
+            Drive toFarShot = new Drive("Garden to the top flower shot spot", firstFarPose(),
+                    point(threeTip() ? PARTNER_GARDEN_BEND
+                            : fast() && NOSE_FIRST ? NOSE_GARDEN_BEND : GARDEN_TO_SHOT_BEND), false, null,
+                    LONG_DRIVE_TIMEOUT).noseFirst();
+            if (threeTip()) {
+                toFarShot.bend2 = point(PARTNER_GARDEN_BEND_2);
+            }
+            steps.add(toFarShot);
         } else {
             steps.add(new Drive("Path 3 (back up the side)", pose(POINT_3), null, false, null).passThrough());
             steps.add(new Drive("Path 4 (up the side)", pose(POINT_4), null, false, null));
@@ -926,8 +1065,8 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     /*
      * Garden + 2 flowers, far cell tipped up (already at the far shot spot, aimed):
-     * shoot the far cell, top flower (back out a little and shoot from there), side flower,
-     * back up the side, shoot the far cell, park. The flower intake is only down at the flowers.
+     * shoot the garden balls (at most 4 may be held, rule G407), top flower and shoot again, then
+     * (only with SIDE_FLOWER_TRIP) side flower, back up the side, shoot the far cell. Park. The flower intake is only down at the flowers.
      * The far-side shots feed for FAR_FEED_SECONDS.
      */
     private void addGardenFlowersRoute() {
@@ -936,7 +1075,9 @@ public abstract class PedroAutoLM1 extends OpMode {
         // the flower from here (no separate approach drive).
         if (fast()) {
             TagShoot shot = new TagShoot("Far cell shot (top flower shot spot)", farCell, firstFarPose());
-            shot.lowerFlower = TOP_FLOWER_DOWN_POSITION;
+            if (lowerAtShot()) {
+                shot.lowerFlower = TOP_FLOWER_DOWN_POSITION;
+            }
             steps.add(shot);
         } else {
             steps.add(farSpotShot("Far cell shot (top flower shot spot)", farCell));
@@ -946,9 +1087,17 @@ public abstract class PedroAutoLM1 extends OpMode {
         // too close to the flower). The flower intake lowers as it backs out, and lifts again on
         // the way out of the flower, before the shot.
         addFlowerGrab("top flower", topFlowerBackOut(), null, FLOWER_INTAKE, FLOWER_SHOT_BACK_UP_IN, 0);
-        steps.add(farSpotShot("Top flower shot (from the flower)", farCell));
-        if (fastTwoFlowers()) {
-            addParkDirect(null); // the side flower was first
+        Shoot flowerShot = farSpotShot("Top flower shot (from the flower)", farCell);
+        if (flowerShot instanceof TagShoot) {
+            ((TagShoot) flowerShot).spotInches = FLOWER_SPOT_INCHES;
+        }
+        steps.add(flowerShot);
+        if (threeTip()) {
+            addPartnerRoute();
+            return;
+        }
+        if (fastTwoFlowers() || !SIDE_FLOWER_TRIP) {
+            addParkDirect(null);
             return;
         }
 
@@ -1028,7 +1177,7 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     /*
      * Garden + 2 flowers flower intake: drive to the approach (curving past bend, null = straight), lowering the flower intake once it
-     * has driven lowerAfterIn, drive in, slow push, wait while intaking, jiggle, back out backUpIn,
+     * has driven lowerAfterIn, drive in, slow push, jiggle while intaking, back out backUpIn,
      * lifting the flower intake on the way out (once its tip is clear of the flower).
      */
     private void addFlowerGrab(String label, double[] approach, double[] bend, double[] intake,
@@ -1040,7 +1189,7 @@ public abstract class PedroAutoLM1 extends OpMode {
         double back = FLOWER_SLOW_PUSH_IN - backUpIn; // net move along the heading
         double[] backPoint = {intake[0] + back * Math.cos(h), intake[1] + back * Math.sin(h), intake[2]};
 
-        boolean alreadyThere = fast() && intake == FLOWER_INTAKE; // it shot from there, intake down
+        boolean alreadyThere = lowerAtShot() && intake == FLOWER_INTAKE; // it shot from there, intake down
         if (!alreadyThere) {
             steps.add(new Drive("Drive to " + label, pose(approach), bend == null ? null : point(bend), false, null,
                     LONG_DRIVE_TIMEOUT).flowerServoAfter(lowerAfterIn, flowerDownPosition(intake)));
@@ -1056,8 +1205,10 @@ public abstract class PedroAutoLM1 extends OpMode {
         // the same spot (so the shot spot doesn't move).
         double push = FLOWER_SLOW_PUSH_IN + (intake == SIDE_FLOWER_INTAKE ? SIDE_FLOWER_GRAB_EXTRA_IN : FLOWER_GRAB_EXTRA_IN);
         steps.add(new SlowPush("Slow push into " + label, push, FLOWER_SLOW_POWER, FLOWER_SLOW_TIMEOUT));
-        steps.add(new Wait("Intake " + label + " (wait)", FLOWER_INTAKE_WAIT_SECONDS, true));
-        addFlowerJiggle(label, intake, h, push);
+        // Jiggles the whole time it's in the flower (it used to wait first, then jiggle once).
+        steps.add(new Jiggle("Jiggle in " + label, pose(intake).heading(),
+                FLOWER_JIGGLE_SECONDS + FLOWER_INTAKE_WAIT_SECONDS + (!fast() ? 0 : threeTip() && !gardenLast() && intake == SIDE_FLOWER_INTAKE
+                        ? THREE_TIP_SIDE_EXTRA_WAIT_SECONDS : FAST_FLOWER_EXTRA_WAIT_SECONDS)));
         Drive backOut = new Drive("Back out " + backUpIn + " in", pose(backPoint), null, true, null)
                 .flowerServoAfter(FLOWER_LIFT_AFTER_IN, BasicTeleopLM1.FLOWER_UP_POSITION);
         if (fast()) {
@@ -1088,8 +1239,16 @@ public abstract class PedroAutoLM1 extends OpMode {
                     SIDE_FLOWER_BACK_UP_IN + SIDE_FLOWER_EXTRA_BACK_UP_IN, SIDE_LOWER_FROM_START_IN);
             steps.add(new Drive("Back to start", pose(START), null, false, null));
             steps.add(preloadCellShot("Side flower shot (preload cell)"));
+            if (threeTip()) {
+                addPushPartner(); // the partner is in the way of the usual park
+                return;
+            }
             // Not straight: the straight line cuts the corner of the hive frame.
             addParkDirect(parkOnRight() ? START_TO_PARK_RIGHT_BEND : START_TO_PARK_LEFT_BEND);
+            return;
+        }
+        if (gardenLast()) {
+            addGardenLast(false);
             return;
         }
         addParkFromNearSide();
@@ -1127,6 +1286,119 @@ public abstract class PedroAutoLM1 extends OpMode {
         }));
     }
 
+    // 3 tip autos, after the far shots.
+    private void addPartnerRoute() {
+        steps.add(new Decide("Time check: partner's balls?", () -> {
+            if (timeLeft() < PARTNER_BALLS_SECONDS_NEEDED) {
+                routeNote += String.format(" | %.1f s left: skipped the partner's balls", timeLeft());
+                addPushPartner();
+                return;
+            }
+            Drive lineUp = new Drive("To the partner's balls", pose(PARTNER_LINE_UP), point(PARTNER_LINE_UP_BEND),
+                    true, null, LONG_DRIVE_TIMEOUT);
+            lineUp.turnDoneAt = PARTNER_TURN_DONE;
+            steps.add(lineUp);
+            steps.add(new Drive("Into the partner's balls", pose(PARTNER_INTAKE), null, true, null,
+                    PARTNER_INTAKE_TIMEOUT).speed(PARTNER_INTAKE_SPEED).endWhenStopped());
+            steps.add(new Wait("Intake partner's balls (wait)", PARTNER_INTAKE_WAIT_SECONDS, true));
+            steps.add(new KeepIntaking());
+            Drive back = new Drive("Back off the partner", pose(new double[]{PARTNER_LINE_UP[0] + 4,
+                    PARTNER_LINE_UP[1], PARTNER_LINE_UP[2]}), null, true, null);
+            back.endAfterIn = PARTNER_BACK_OFF_IN;
+            steps.add(back);
+            addDriveToPreloadSpot(point(PARTNER_TO_SPOT_BEND));
+            // Picks addThirdTipRoute() (preload cell ready) or addFinishSecondTipRoute() (not ready).
+            steps.add(new CheckThirdTipReady("Check the 3rd tip is ready"));
+        }));
+    }
+
+    // Preload cell is up: shoot the partner's balls, side flower, shoot again, push the partner in.
+    private void addThirdTipRoute() {
+        addPreloadSpotShot("Partner's balls shot (preload spot)");
+        if (gardenLast()) {
+            addGardenLast(true);
+            return;
+        }
+        steps.add(new Decide("Time check: side flower?", () -> {
+            if (timeLeft() < SIDE_FLOWER_SECONDS_NEEDED) {
+                routeNote += String.format(" | %.1f s left: skipped the side flower", timeLeft());
+                addPushPartner();
+                return;
+            }
+            addFlowerGrab("side flower", SIDE_FLOWER_NEAR, null, SIDE_FLOWER_INTAKE,
+                    SIDE_FLOWER_BACK_UP_IN + SIDE_FLOWER_EXTRA_BACK_UP_IN, SIDE_LOWER_FROM_PRELOAD_SPOT_IN);
+            steps.add(new Decide("Time check: side flower shot?", () -> {
+                if (timeLeft() < SIDE_SHOT_SECONDS_NEEDED) {
+                    routeNote += String.format(" | %.1f s left: skipped the side flower shot", timeLeft());
+                } else {
+                    addDriveToPreloadSpot(null);
+                    addPreloadSpotShot("Side flower shot (preload spot)");
+                }
+                addPushPartner();
+            }));
+        }));
+    }
+
+    // Garden last autos: garden, shoot it from beside the garden, push the partner in.
+    private void addGardenLast(boolean fromBeside) {
+        addGardenIntake(fromBeside);
+        steps.add(new Drive("Garden to the 3rd tip spot", thirdTipSpot(), null, false, null, LONG_DRIVE_TIMEOUT));
+        addPreloadSpotShot("Garden shot (3rd tip spot)");
+        addPushPartner();
+    }
+
+    // Preload cell isn't up, so the far cell still needs balls: take the partner's balls there.
+    private void addFinishSecondTipRoute() {
+        if (timeLeft() < BACK_AROUND_SECONDS_NEEDED) {
+            routeNote += String.format(" | %.1f s left: no time to go back around", timeLeft());
+            addPushPartner();
+            return;
+        }
+        Pose spot = firstFarPose();
+        Drive around = new Drive("Back around to the far shot spot", spot, point(BACK_AROUND_BEND), false, null,
+                LONG_DRIVE_TIMEOUT);
+        around.bend2 = point(BACK_AROUND_BEND_2);
+        steps.add(around.noseFirst());
+        steps.add(new TagShoot("Finish the 2nd tip (far cell)", cell(FINAL_SHOT_AUDIENCE_CELL), spot));
+        steps.add(new Decide("Time check: push the partner?", () -> {
+            if (timeLeft() < PUSH_FROM_FAR_SECONDS_NEEDED) {
+                routeNote += String.format(" | %.1f s left: parking without the partner", timeLeft());
+                steps.add(new Drive("Park (above the partner)", pose(PARK_ABOVE_PARTNER), null, false, null).park());
+                return;
+            }
+            addPushPartner(point(FAR_TO_PUSH_BEND), point(FAR_TO_PUSH_BEND_2));
+        }));
+    }
+
+    // The 3rd tip spot, aimed at the preload cell.
+    private Pose thirdTipSpot() {
+        Pose aimed = aimPose(besideGardenSpot(), cell(SHOT_AUDIENCE_CELL));
+        return new Pose(aimed.x(), aimed.y(), wrap(aimed.heading() + Math.toRadians(PRELOAD_AIM_OFFSET_DEG)));
+    }
+
+    // Drive to the preload spot, turning to the preload cell on the way.
+    private void addDriveToPreloadSpot(Pose bend) {
+        steps.add(new Drive("To the preload spot", thirdTipSpot(), bend, false, null, LONG_DRIVE_TIMEOUT).noseFirst());
+    }
+
+    private void addPreloadSpotShot(String name) {
+        steps.add(new TagShoot(name, cell(SHOT_AUDIENCE_CELL), thirdTipSpot()));
+    }
+
+    // Get behind the partner, then push it into the park zone with our back.
+    private void addPushPartner() {
+        addPushPartner(point(PUSH_BEND), null);
+    }
+
+    private void addPushPartner(Pose bend, Pose bend2) {
+        steps.add(new FlowerServo("Lift flower intake (parking)", BasicTeleopLM1.FLOWER_UP_POSITION, 0));
+        Drive behind = new Drive("Park: get behind the partner", pose(PUSH_LINE_UP), bend, false, null,
+                LONG_DRIVE_TIMEOUT);
+        behind.bend2 = bend2;
+        steps.add(behind.park());
+        steps.add(new PushPartner());
+    }
+
     // Garden + 2 flowers: straight from the last shot into PARK (shortest path; the line clears the
     // hive and the flowers from both shot spots). Flower intake lifts on the way.
     private void addParkDirect(double[] bend) {
@@ -1154,28 +1426,35 @@ public abstract class PedroAutoLM1 extends OpMode {
         if (sideFlowerInsteadOfWall()) {
             addFlowerIntake("side flower", SIDE_FLOWER_APPROACH, SIDE_FLOWER_INTAKE, SIDE_FLOWER_BACK_UP_IN);
         } else {
-            steps.add(new Drive("Turn toward garden (clear of the wall)", pose(GARDEN_TURN), null, true, null).passThrough());
-            steps.add(new Drive("Drive to garden", pose(GARDEN_APPROACH), null, true, null).passThrough());
-            steps.add(new Drive("Up to the balls", pose(GARDEN_SLOW_START), null, true, null).passThrough()
-                    .speed(fast() ? FAST_GARDEN_APPROACH_SPEED : GARDEN_APPROACH_SPEED));
-            for (int i = 1; i <= INTAKE_PASSES; i++) {
-                if (i > 1) {
-                    steps.add(new Drive("Back out " + (i - 1), pose(GARDEN_BACK_OUT), null, true, null, PUSH_TIMEOUT));
-                }
-                steps.add(new Drive("Sweep into the balls " + i + " (slow)", pose(GARDEN_INTAKE), null, true, null,
-                        i == 1 ? FIRST_PUSH_TIMEOUT : SWEEP_TIMEOUT).speed(fast() ? FAST_GARDEN_SWEEP_SPEED : GARDEN_SWEEP_SPEED).endWhenStopped());
-            }
-            if (GARDEN_EXTRA_PUSH_IN > 0) {
-                SlowPush push = new SlowPush("Push farther into the garden", GARDEN_EXTRA_PUSH_IN,
-                        GARDEN_EXTRA_PUSH_POWER, GARDEN_EXTRA_PUSH_TIMEOUT);
-                if (fast()) {
-                    push.stall.minSeconds = FAST_PUSH_STALL_MIN;
-                }
-                steps.add(push);
-            }
-            steps.add(new Wait("Intake corner (wait)", GARDEN_INTAKE_SECONDS, true));
-            steps.add(new KeepIntaking());
+            addGardenIntake(startAtGarden());
         }
+    }
+
+    // fromBeside: coming from beside the garden (GARDEN_START), not from START.
+    private void addGardenIntake(boolean fromBeside) {
+        steps.add(new Drive("Turn toward garden (clear of the wall)", pose(fromBeside ? GARDEN_START_TURN : GARDEN_TURN),
+                null, true, null).passThrough());
+        steps.add(new Drive("Drive to garden", pose(fromBeside ? GARDEN_START_APPROACH : GARDEN_APPROACH),
+                null, true, null).passThrough());
+        steps.add(new Drive("Up to the balls", pose(GARDEN_SLOW_START), null, true, null).passThrough()
+                .speed(fast() ? FAST_GARDEN_APPROACH_SPEED : GARDEN_APPROACH_SPEED));
+        for (int i = 1; i <= INTAKE_PASSES; i++) {
+            if (i > 1) {
+                steps.add(new Drive("Back out " + (i - 1), pose(GARDEN_BACK_OUT), null, true, null, PUSH_TIMEOUT));
+            }
+            steps.add(new Drive("Sweep into the balls " + i + " (slow)", pose(GARDEN_INTAKE), null, true, null,
+                    i == 1 ? FIRST_PUSH_TIMEOUT : SWEEP_TIMEOUT).speed(fast() ? FAST_GARDEN_SWEEP_SPEED : GARDEN_SWEEP_SPEED).endWhenStopped());
+        }
+        if (GARDEN_EXTRA_PUSH_IN > 0) {
+            SlowPush push = new SlowPush("Push farther into the garden", GARDEN_EXTRA_PUSH_IN,
+                    GARDEN_EXTRA_PUSH_POWER, GARDEN_EXTRA_PUSH_TIMEOUT);
+            if (fast()) {
+                push.stall.minSeconds = FAST_PUSH_STALL_MIN;
+            }
+            steps.add(push);
+        }
+        steps.add(new Wait("Intake corner (wait)", GARDEN_INTAKE_SECONDS, true));
+        steps.add(new KeepIntaking());
     }
 
     /*
@@ -1243,6 +1522,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     protected class Drive extends Step {
         final Pose end;
         final Pose bend;
+        Pose bend2 = null; // second bend (null = one)
         final boolean runIntake;
         final Pose spinFor;
         final double timeout;
@@ -1258,6 +1538,14 @@ public abstract class PedroAutoLM1 extends OpMode {
 
         Drive park() {
             isPark = true;
+            return this;
+        }
+
+        // Face along the path in the middle of the drive (see NOSE_FIRST). Fast mode only.
+        boolean noseFirst = false;
+
+        Drive noseFirst() {
+            noseFirst = fast() && NOSE_FIRST;
             return this;
         }
 
@@ -1315,8 +1603,10 @@ public abstract class PedroAutoLM1 extends OpMode {
             startedAt = start;
             // Turn the short way to the end heading.
             double endHeading = start.heading() + wrap(end.heading() - start.heading());
-            Path path = (bend == null) ? line(start, end) : curve(start, bend, end);
-            path = path.linear(start.heading(), endHeading, turnDoneAt);
+            Path path = (bend == null) ? line(start, end)
+                    : bend2 == null ? curve(start, bend, end) : curve(start, bend, bend2, end);
+            path = noseFirst ? path.heading(noseFirstHeading(start.heading(), end.heading()))
+                    : path.linear(start.heading(), endHeading, turnDoneAt);
             if (passThrough) {
                 path = path.with(Constants.foresightConfig.brakeAtEnd.at(false));
             }
@@ -1329,6 +1619,24 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
             timer.reset();
             stall.reset();
+        }
+
+        // Along the path, plus what's left of the start angle, plus how much of the end angle is due.
+        private Interpolator noseFirstHeading(double from, double to) {
+            return (curve, t) -> {
+                double along = curve.tangent(t).theta();
+                double startOff = wrap(from - curve.tangent(0).theta());
+                double endOff = wrap(to - curve.tangent(1).theta());
+                double way = curve.pathCompletion(t);
+                return along + startOff * (1 - ease(way / NOSE_FIRST_FROM))
+                        + endOff * ease((way - NOSE_FIRST_UNTIL) / (1 - NOSE_FIRST_UNTIL));
+            };
+        }
+
+        // 0 to 1, starting and ending gently.
+        private double ease(double x) {
+            x = Math.max(0, Math.min(1, x));
+            return x * x * (3 - 2 * x);
         }
 
         @Override
@@ -1389,6 +1697,12 @@ public abstract class PedroAutoLM1 extends OpMode {
             this.cell = cell;
         }
 
+        // Shoot from here instead of where the robot is when this starts (null). It first moves
+        // GARDEN_TURN_AFTER_IN straight off the wall, then turns to the cell.
+        Pose spot = null;
+        Pose startedAt;
+        boolean turned = true;
+
         // Feed for this long instead of the usual time.
         double feedSeconds = -1;
 
@@ -1426,9 +1740,11 @@ public abstract class PedroAutoLM1 extends OpMode {
         @Override
         void begin() {
             Pose p = follower.pose();
-            Pose aimed = aimPose(p, cell);
+            Pose aimed = aimPose(spot == null ? p : spot, cell);
             aimHeading = wrap(aimed.heading() + Math.toRadians(aimOffsetDeg));
-            follower.hold(new Pose(aimed.x(), aimed.y(), aimHeading));
+            startedAt = p;
+            turned = spot == null;
+            follower.hold(turned ? new Pose(aimed.x(), aimed.y(), aimHeading) : spot);
             flywheelTarget = SHOT_VELOCITY + speedTrim;
             keepIntaking = false;
             feeding = false;
@@ -1437,6 +1753,10 @@ public abstract class PedroAutoLM1 extends OpMode {
 
         @Override
         boolean run() {
+            if (!turned && (follower.pose().distance(startedAt) >= GARDEN_TURN_AFTER_IN || readyTimer.seconds() > 0.7)) {
+                turned = true;
+                follower.hold(new Pose(spot.x(), spot.y(), aimHeading));
+            }
             if (!feeding) {
                 boolean aimed = Math.abs(Math.toDegrees(wrap(aimHeading - follower.pose().heading()))) <= AIM_TOLERANCE_DEG;
                 double error = launcher.getVelocity() - flywheelTarget;
@@ -1522,6 +1842,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     private class TagShoot extends Shoot {
         final Pose spot;
         final ElapsedTime timer = new ElapsedTime();
+        double spotInches = SPOT_INCHES;
         double lowerFlower = Double.NaN; // move the flower intake here when it starts shooting
         double heldHeading, aimStart = -1, lockedAt = -1;
 
@@ -1531,7 +1852,7 @@ public abstract class PedroAutoLM1 extends OpMode {
         }
 
         double speed() {
-            return teleopSpeed(aimStart >= 0 && tagsShow(cell)
+            return cellSpeed(cell, aimStart >= 0 && tagsShow(cell)
                     ? hive.tagDistance(robot()) : tagDistance(spot, cell));
         }
 
@@ -1571,7 +1892,7 @@ public abstract class PedroAutoLM1 extends OpMode {
                 if (Math.abs(Math.toDegrees(wrap(shotHeading(cell) - heldHeading))) > 1) {
                     holdSpot();
                 }
-                boolean there = follower.pose().distance(spot) <= SPOT_INCHES && speed <= SPOT_SPEED;
+                boolean there = follower.pose().distance(spot) <= spotInches && speed <= SPOT_SPEED;
                 if (there || timer.seconds() > SPOT_TIMEOUT) {
                     aimStart = now();
                     aim.start(aimStart);
@@ -1668,6 +1989,40 @@ public abstract class PedroAutoLM1 extends OpMode {
                 follower.hold(follower.pose());
                 return true;
             }
+            return false;
+        }
+    }
+
+    /*
+     * Drive backward (shooter end first) until the robot has reached PUSH_TO_Y, keeping its back
+     * square. Fixed power rather than a path, so the partner's weight doesn't matter to Pedro.
+     */
+    private class PushPartner extends Step {
+        final ElapsedTime timer = new ElapsedTime();
+        final Pose goal = pose(new double[]{PUSH_LINE_UP[0], PUSH_TO_Y, PUSH_LINE_UP[2]});
+        double startY;
+
+        PushPartner() {
+            super("Park: push the partner in");
+            isPark = true;
+        }
+
+        @Override
+        void begin() {
+            startY = follower.pose().y();
+            timer.reset();
+        }
+
+        @Override
+        boolean run() {
+            Pose p = follower.pose();
+            boolean there = (p.y() - goal.y()) * Math.signum(goal.y() - startY) >= 0;
+            if (there || timer.seconds() > PARTNER_PUSH_TIMEOUT) {
+                follower.hold(p);
+                return true;
+            }
+            double turn = Math.max(-0.3, Math.min(0.3, PUSH_HEADING_KP * wrap(goal.heading() - p.heading())));
+            follower.manual(-PUSH_POWER, 0, turn);
             return false;
         }
     }
@@ -1802,7 +2157,7 @@ public abstract class PedroAutoLM1 extends OpMode {
             // Look from the heading the shot will use.
             aimHeading = wrap(aimed.heading() + Math.toRadians(FAR_SHOT_AIM_OFFSET_DEG));
             follower.hold(new Pose(aimed.x(), aimed.y(), aimHeading));
-            flywheelTarget = fast() ? teleopSpeed(tagDistance(firstFarPose(), cell))
+            flywheelTarget = fast() ? cellSpeed(cell, tagDistance(firstFarPose(), cell))
                     : SHOT_VELOCITY + FLOWER_SPOT_SPEED_TRIM;
             if (fast()) {
                 follower.hold(firstFarPose());
@@ -1842,6 +2197,59 @@ public abstract class PedroAutoLM1 extends OpMode {
         }
     }
 
+    /*
+     * 3 tip autos, at the preload spot with the partner's balls: hold aimed at the preload cell and
+     * look for its tags. Seen TAG_CONFIRM_LOOPS loops in a row -> up, ready for the 3rd tip. None
+     * within HIVE_CHECK_SECONDS of being aimed -> the 2nd tip isn't done, go finish it.
+     */
+    private class CheckThirdTipReady extends Step {
+        final Pose spot = thirdTipSpot();
+        final ElapsedTime stepTimer = new ElapsedTime();
+        final ElapsedTime lookTimer = new ElapsedTime();
+        boolean looking;
+        int tagStreak;
+
+        CheckThirdTipReady(String name) {
+            super(name);
+        }
+
+        @Override
+        void begin() {
+            follower.hold(spot);
+            flywheelTarget = teleopSpeed(tagDistance(spot, cell(SHOT_AUDIENCE_CELL)));
+            looking = false;
+            tagStreak = 0;
+            stepTimer.reset();
+        }
+
+        @Override
+        boolean run() {
+            if (!limelightConnected()) {
+                routeNote += String.format(" | no Limelight at %.1f s: shooting the 3rd tip", autoTimer.seconds());
+                addThirdTipRoute();
+                return true;
+            }
+            tagStreak = preloadCellTagVisible() ? tagStreak + 1 : 0;
+            if (tagStreak >= FarWallTagAutoLM1.TAG_CONFIRM_LOOPS) {
+                routeNote += String.format(" | 3rd tip ready at %.1f s", autoTimer.seconds());
+                addThirdTipRoute();
+                return true;
+            }
+            if (!looking) {
+                boolean aimed = Math.abs(Math.toDegrees(wrap(spot.heading() - follower.pose().heading()))) <= AIM_TOLERANCE_DEG;
+                if (aimed || stepTimer.seconds() > HIVE_AIM_TIMEOUT) {
+                    looking = true;
+                    lookTimer.reset();
+                }
+            } else if (lookTimer.seconds() > HIVE_CHECK_SECONDS) {
+                routeNote += String.format(" | 3rd tip not ready at %.1f s: finishing the 2nd", autoTimer.seconds());
+                addFinishSecondTipRoute();
+                return true;
+            }
+            return false;
+        }
+    }
+
     // Hold position until the robot has turned to `heading` (or the timeout runs out).
     // Turn in place to a heading (holding the spot it's at), intake on. Ends when there or on timeout.
     private class Twist extends Step {
@@ -1865,6 +2273,52 @@ public abstract class PedroAutoLM1 extends OpMode {
             intakePower = INTAKE_POWER;
             boolean turned = Math.abs(Math.toDegrees(wrap(heading - follower.pose().heading()))) <= 1.5;
             return turned || timer.seconds() > FLOWER_JIGGLE_TIMEOUT;
+        }
+    }
+
+    // Pushed into the flower, intake on: twist left, right, left... until the time is up, with the
+    // flower intake servo going a little up and down.
+    private class Jiggle extends Step {
+        final double straight, seconds;
+        final ElapsedTime timer = new ElapsedTime();
+        final ElapsedTime twistTimer = new ElapsedTime();
+        Pose spot;
+        int side;
+
+        Jiggle(String name, double straight, double seconds) {
+            super(name);
+            this.straight = straight;
+            this.seconds = seconds;
+        }
+
+        @Override
+        void begin() {
+            spot = follower.pose();
+            timer.reset();
+            twist(1);
+        }
+
+        private void twist(int newSide) {
+            side = newSide;
+            twistTimer.reset();
+            follower.hold(new Pose(spot.x(), spot.y(), target()));
+        }
+
+        private double target() {
+            return wrap(straight + side * Math.toRadians(FLOWER_JIGGLE_DEG));
+        }
+
+        @Override
+        boolean run() {
+            intakePower = INTAKE_POWER;
+            boolean turned = Math.abs(Math.toDegrees(wrap(target() - follower.pose().heading()))) <= 1.5;
+            if (turned || twistTimer.seconds() > FLOWER_JIGGLE_TIMEOUT) {
+                twist(-side);
+            }
+            boolean done = timer.seconds() > seconds;
+            boolean up = !done && (int) (timer.seconds() / FLOWER_SERVO_JIGGLE_SECONDS) % 2 == 1;
+            flowerServo.setPosition(FLOWER_SERVO_JIGGLE[up ? 1 : 0]);
+            return done;
         }
     }
 

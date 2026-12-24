@@ -85,34 +85,34 @@ public class Constants {
     });
 
     /*
-     * Path-following tuning. NOT TUNED YET: replace this whole block with the Foresight Tuner's
-     * generated code before running the Tests or any Pedro auto.
+     * Path-following tuning from the Foresight Tuner, 2026-12-23. After retuning, rescale the garden
+     * speeds in PedroAutoLM1: they're a fraction of the top speed measured here.
      */
     public static ForesightConfig foresightConfig = new ForesightConfig(
             c -> {
-                Controller primaryTranslationalForward = Controller.proportional(0.27614529289169076);
-                Controller secondaryTranslationalForward = Controller.proportional(0.10202830698535748);
-                Controller primaryTranslationalLateral = Controller.proportional(0.3246399164180581);
-                Controller secondaryTranslationalLateral = Controller.proportional(0.11994577457814452);
+                Controller primaryTranslationalForward = Controller.proportional(0.44438738013942447);
+                Controller secondaryTranslationalForward = Controller.proportional(0.16418926271202883);
+                Controller primaryTranslationalLateral = Controller.proportional(0.875042656822388);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.3233048801254576);
 
                 c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
                 c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
 
-                c.coast.set(Controller.proportionalFeedforward(0.014013777970952181));
-                c.brake.set(Controller.proportionalFeedforward(0.011911711275309354));
+                c.coast.set(Controller.proportionalFeedforward(0.011410317131950247));
+                c.brake.set(Controller.proportionalFeedforward(0.00969876956215771));
 
-                c.headingFeedback.set(Controller.proportional(4.66745592342899));
-                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.05442268971467273, 0.0039038575156050714));
+                c.headingFeedback.set(Controller.proportional(8.125272242148148));
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.05923713835788767, 0.010470620695508649));
 
-                c.linearBrakeCoefficients.set(Matrix.diag(0.060777013122223604, 0.008167657484736975));
-                c.quadraticBrakeCoefficients.set(Matrix.diag(0.002197542281161376, 2.1619003280796666E-4));
+                c.linearBrakeCoefficients.set(Matrix.diag(0.0917384584076436, 0.09055832184968975));
+                c.quadraticBrakeCoefficients.set(Matrix.diag(0.002854028700059547, 0.0019926293660912173));
 
-                c.maxAchievableForwardVelocity.set(36.51637034230535);
-                c.maxAchievableStrafeVelocity.set(33.33967787444321);
-                c.naturalForwardDeceleration.set(42.729062260569826);
-                c.naturalStrafeDeceleration.set(65.16229392389816);
+                c.maxAchievableForwardVelocity.set(69.09540974894887);
+                c.maxAchievableStrafeVelocity.set(52.57557367911801);
+                c.naturalForwardDeceleration.set(37.5518545454229);
+                c.naturalStrafeDeceleration.set(55.42003664883722);
             }
-    ); // foresight config didn't change from lm2 because robot tweaking -should tune later tho
+    );
 
     // Builds the Pedro follower for this robot. Use this in autos: Constants.create(hardwareMap)
     public static Follower create(HardwareMap h) {
