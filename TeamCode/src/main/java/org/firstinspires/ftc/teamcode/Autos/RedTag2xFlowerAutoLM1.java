@@ -9,7 +9,7 @@ import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
  * watches the cell's tags. Still visible after 3 s -> side flower, back to start, shoot that cell
  * again, then top flower and far shot. Gone -> RedLM12xFlowerAuto's route. Logic is in PedroAutoLM1.
  */
-@Autonomous(name = "RedTag2xFlowerAutoLM1", group = "LM1", preselectTeleOp = "RedLimelightOnlyTeleop")
+@Autonomous(name = "RedTag2xFlowerAutoLM1", group = "LM1", preselectTeleOp = "RedTeleopLM3")
 public class RedTag2xFlowerAutoLM1 extends PedroAutoLM1 {
     @Override
     protected FieldLM1.Alliance alliance() {

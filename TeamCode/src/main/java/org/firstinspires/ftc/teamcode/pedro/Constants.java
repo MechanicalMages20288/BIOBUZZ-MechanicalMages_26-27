@@ -54,6 +54,8 @@ public class Constants {
      * BL rightFrontDrive REV, BR leftFrontDrive FWD.
      */
     public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
+        // follower.manual() with 0 power brakes instead of coasting: the auto's tag aim stops with this.
+        c.manualBrakeMode.set(true);
         c.frontLeftName.set("leftFrontDrive");
         c.frontRightName.set("rightFrontDrive");
         c.backLeftName.set("leftBackDrive");

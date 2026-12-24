@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.Java.Field.LimelightFieldLocalizer;
 import java.util.ArrayDeque;
 
 /*
- * ODOMETRY teleop, relocalized by the Limelight (RedOdometryTeleop / BlueOdometryTeleop).
+ * ODOMETRY teleop, relocalized by the Limelight (part of RedTeleopLM3 / BlueTeleopLM3).
  * Same controls as the LM2 teleops except the aim.
  *
  * POSITION: aiming and the auto flywheel speed always use the Pinpoint odometry. Each new
@@ -263,6 +263,26 @@ public abstract class OdometryAimTeleop extends AimTeleopLM1 {
         return rawAt(time)[3];
     }
 
+    // Raw Pinpoint position {x, y, heading} at a past time (or the newest one).
+    protected double[] rawPoseAt(double time) {
+        double[] r = rawAt(time);
+        return new double[]{r[1], r[2], r[3]};
+    }
+
+    // Field heading minus raw Pinpoint heading.
+    protected double fieldTurn() {
+        return fixHeading;
+    }
+
+    // Turning speed, rad/s, counterclockwise-positive.
+    protected double turnRate() {
+        return turnRate;
+    }
+
+    protected String lockStatus() {
+        return lock.state().toString();
+    }
+
     protected boolean limelightConnected() {
         return limelight.isConnected();
     }
@@ -272,7 +292,7 @@ public abstract class OdometryAimTeleop extends AimTeleopLM1 {
     @Override
     protected void extraTelemetry() {
         telemetry.addLine();
-        telemetry.addData("Lock-on", lock.state());
+        telemetry.addData("Lock-on", lockStatus());
         telemetry.addData("Position source", hasFix
                 ? String.format("ODOMETRY, relocalized %.1f s ago", sinceFix.seconds())
                 : "ODOMETRY, no tags seen yet");

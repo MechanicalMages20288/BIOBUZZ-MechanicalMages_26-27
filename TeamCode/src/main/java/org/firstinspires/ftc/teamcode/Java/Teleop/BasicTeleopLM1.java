@@ -60,10 +60,10 @@ import org.firstinspires.ftc.teamcode.Java.Telemetry.LiveGraphs;
  */
 
 /*
- * BasicTeleopLM1: driver control with no odometry. RedTeleopLM2 / BlueTeleopLM2 build on this
+ * BasicTeleopLM1: driver control with no odometry. RedTeleopLM3 / BlueTeleopLM3 build on this
  * class (through AimTeleopLM1) and add hive auto-aim; they change turning via turnCommand().
  */
-// Not on the Driver Station: shared code that RedTeleopLM2 / BlueTeleopLM2 are built on.
+// Not on the Driver Station: shared code that RedTeleopLM3 / BlueTeleopLM3 are built on.
 public class BasicTeleopLM1 extends OpMode {
 
     // Declare OpMode members.
@@ -71,11 +71,11 @@ public class BasicTeleopLM1 extends OpMode {
     private DcMotor leftBackDrive = null;
     private DcMotor rightFrontDrive = null;
     private DcMotor rightBackDrive = null;
-    private DcMotorEx launcher = null;
-    private LauncherVoltageComp launcherVoltage;
+    DcMotorEx launcher = null;
+    LauncherVoltageComp launcherVoltage;
     protected RobotGraphs graphs; // FTC Dashboard graphs
     private DcMotor intake = null;
-    private DcMotor transfer = null;
+    DcMotor transfer = null;
     private Servo flowerServo = null;
     private GoBildaPinpointDriver pinpoint = null;
 
@@ -131,10 +131,11 @@ public class BasicTeleopLM1 extends OpMode {
      * Launcher speeds, all in encoder ticks per second. The encoder counts 28 ticks per motor
      * revolution, so RPM = ticks/s * 60 / 28 (1650 ticks/s is about 3540 RPM).
      *
-     * LAUNCHER_MAX_VELOCITY is about the fastest a goBILDA 6000 RPM (1:1) motor can spin with
-     * no load (2800 ticks/s = 6000 RPM). With the flywheel on it tops out a bit below that.
+     * LAUNCHER_MAX_VELOCITY: HARD CAP, 4000 RPM (1866 ticks/s). No teleop asks for more, and if the
+     * wheel ever spins faster than this its power is cut.
      */
-    final int LAUNCHER_MAX_VELOCITY = 2800;
+    public static final int LAUNCHER_MAX_RPM = 4000;
+    public static final int LAUNCHER_MAX_VELOCITY = LAUNCHER_MAX_RPM * 28 / 60; // 1866
     // 1500 = tested good shot from ~29 in (launcher to goal), with F = 14.4. HybridFlywheel keeps
     // 4-ball bursts even.
     // Plus the blanket trim in FlywheelSpeedModel (-75), so 1425.
@@ -372,11 +373,11 @@ public class BasicTeleopLM1 extends OpMode {
          */
         telemetry.addData("Shooter", launcherAtSpeed ? "READY TO FIRE" : "NOT READY");
         telemetry.addData("Target velocity", "%.0f RPM (%d ticks/s)",
-                LiveGraphs.toRpm(flywheelTarget()), flywheelTarget());
+                LiveGraphs.toRpm(cappedTarget()), cappedTarget());
         telemetry.addData("Actual velocity", "%.0f RPM (%.0f ticks/s)",
                 LiveGraphs.toRpm(actual), actual);
         telemetry.addData("Voltage comp", launcherVoltage.status());
-        telemetry.addData("Flywheel control", flywheelControl.status());
+        telemetry.addData("Flywheel control", flywheelStatus());
         if (!Double.isNaN(flywheelControl.lowestLastBurst())) {
             telemetry.addData("Last burst", "lowest %.0f ticks/s (started at %.0f)",
                     flywheelControl.lowestLastBurst(), flywheelControl.readySpeed());
@@ -414,7 +415,7 @@ public class BasicTeleopLM1 extends OpMode {
 
     // Values graphed on FTC Dashboard. The other teleops override this to add theirs.
     protected void addGraphs(TelemetryPacket packet) {
-        graphs.addFlywheel(packet, flywheelTarget(), commanded, actual, firing, flywheelControl, launcherVoltage);
+        graphs.addFlywheel(packet, cappedTarget(), commanded, actual, firing, flywheelControl, launcherVoltage);
         packet.put("Power leftFrontDrive", leftFrontPower);
         packet.put("Power rightFrontDrive", rightFrontPower);
         packet.put("Power leftBackDrive", leftBackPower);
@@ -495,10 +496,10 @@ public class BasicTeleopLM1 extends OpMode {
     }
 
     // This loop's flywheel numbers, kept for telemetry and the dashboard graphs.
-    private boolean firing = false;
-    private double actual = 0;   // measured speed, ticks/s (read from the hub once per loop)
-    private int commanded = 0;   // speed sent to the motor, ticks/s
-    private double transferPower = 0;
+    boolean firing = false;
+    double actual = 0;   // measured speed, ticks/s (read from the hub once per loop)
+    int commanded = 0;   // speed sent to the motor, ticks/s
+    double transferPower = 0;
 
     // Predicts how many balls are in the robot from motor current (see BallCounter).
     private final BallCounter ballCounter = new BallCounter();
@@ -517,6 +518,11 @@ public class BasicTeleopLM1 extends OpMode {
         ballCounter.update(System.nanoTime() / 1e9, action, amps, actual);
     }
 
+    // One telemetry line about the flywheel control (TeleopLM3 has its own).
+    String flywheelStatus() {
+        return flywheelControl.status();
+    }
+
     void launch() {
         firing = gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
         actual = launcher.getVelocity();
@@ -527,10 +533,14 @@ public class BasicTeleopLM1 extends OpMode {
          * holding power above it). Set HybridFlywheel.BANG_BANG to false for the PIDF hybrid.
          */
         launcherVoltage.update();
-        commanded = flywheelControl.drive(launcher, launcherVoltage, flywheelTarget(), actual, firing);
+        commanded = flywheelControl.drive(launcher, launcherVoltage, cappedTarget(), actual, firing);
+        // Hard cap: over 4000 RPM, no power (bang-bang control, the one used now).
+        if (HybridFlywheel.BANG_BANG && actual > LAUNCHER_MAX_VELOCITY) {
+            launcher.setPower(0);
+        }
 
         // Check whether the launcher is at its target velocity (shown on telemetry as ready/not ready).
-        double speedError = actual - flywheelTarget();
+        double speedError = actual - cappedTarget();
         launcherAtSpeed = speedError >= -READY_UNDER_TPS && speedError <= READY_OVER_TPS;
 
         /*
@@ -544,7 +554,7 @@ public class BasicTeleopLM1 extends OpMode {
             recoverArmed = true;
         }
         wasFiring = firing;
-        int target = flywheelTarget();
+        int target = cappedTarget();
         if (firing && !feedStarted
                 && (actual >= target - FEED_START_BELOW_TPS || fireTimer.seconds() > FEED_START_MAX_WAIT)) {
             feedStarted = true;
@@ -589,6 +599,11 @@ public class BasicTeleopLM1 extends OpMode {
      */
     protected int flywheelTarget() {
         return Math.max(0, launcherTargetVelocity + TELEOP_SHOT_TRIM_TPS);
+    }
+
+    // flywheelTarget(), never over the 4000 RPM cap. This is what the launcher is actually sent.
+    protected final int cappedTarget() {
+        return Math.min(LAUNCHER_MAX_VELOCITY, flywheelTarget());
     }
 
     // Blanket trim on EVERY teleop shot (manual and auto speed, all LM1 teleops). -75 = 75 slower.

@@ -12,7 +12,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 
 /*
- * TAG-FIRST teleop (RedLimelightOnlyTeleop / BlueLimelightOnlyTeleop). Aim and speed come straight
+ * TAG-FIRST teleop (the base of RedTeleopLM3 / BlueTeleopLM3). Aim and speed come straight
  * from the hive cell's AprilTags, robot-relative. Odometry is the backup: it runs the whole time and
  * every tag reading relocalizes it (see OdometryAimTeleop, which also has the controls).
  *
@@ -114,7 +114,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         return distanceIn;
     }
 
-    // No tags lately (manual speed ignores this). NewLimelightOnlyTeleop overrides these three.
+    // No tags lately (manual speed ignores this). TeleopLM3 overrides these three.
     protected boolean idling() {
         return autoSpeed && tagAge() > SPEED_HOLD_SECONDS;
     }

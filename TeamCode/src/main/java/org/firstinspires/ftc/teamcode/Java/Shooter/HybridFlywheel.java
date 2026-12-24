@@ -68,13 +68,23 @@ public class HybridFlywheel {
     public static double AUTO_FIRE_FULL_UNTIL = 20;
     public boolean volleyMode = false;
 
+    // Reverse bang-bang (bang-bang only; only the LM3 teleop turn it on): when the wheel is
+    // REVERSE_ON or more over the target and no balls are being fired, the motor runs BACKWARD at
+    // REVERSE_POWER to slow it down fast, until it's within REVERSE_OFF of the target.
+    // Too much and the wheel undershoots / the motor draws a lot of current: lower REVERSE_POWER.
+    public static double REVERSE_ON = 30;
+    public static double REVERSE_OFF = 10;
+    public static double REVERSE_POWER = 0.4;
+    public boolean reverseBrake = false;
+    private boolean reversing = false;
+
     // Extra target speed for the rest of a burst once the first ball has slowed the wheel.
     public static double BURST_EXTRA = 0;
 
     // Far above any shot speed, so the hub's PIDF output is pinned at 100%.
     private static final int FULL_POWER_COMMAND = 2800;
 
-    public enum Mode { OFF, FULL, PIDF, COAST, HOLD }
+    public enum Mode { OFF, FULL, PIDF, COAST, HOLD, REVERSE }
 
     private final FireFeedforward fireFeedforward;
     private Mode mode = Mode.OFF;
@@ -100,7 +110,12 @@ public class HybridFlywheel {
             return command;
         }
         double fullDrop = volleyMode ? AUTO_FULL_DROP : FULL_DROP;
-        if (target <= 0) {
+        reversing = reverseBrake && target > 0 && !firing
+                && (actual >= target + REVERSE_ON || (reversing && actual > target + REVERSE_OFF));
+        if (reversing) {
+            mode = Mode.REVERSE;
+            power = -REVERSE_POWER;
+        } else if (target <= 0) {
             mode = Mode.OFF;
             power = 0;
         } else if (volleyMode && firing && actual < target + AUTO_FIRE_FULL_UNTIL) {

@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelSpeedModel;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /*
- * Shared code for RedTeleopLM2 and BlueTeleopLM2: everything in BasicTeleopLM1, plus hive
+ * Shared code for RedTeleopLM3 and BlueTeleopLM3: everything in BasicTeleopLM1, plus hive
  * auto-aim using the Pinpoint. The Red/Blue classes only say which alliance they are.
  *
  * GAMEPAD 1 (driver) EXTRA CONTROLS
@@ -159,7 +159,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         return localizer.pose();
     }
 
-    // Position the auto flywheel speed is worked out from (LimelightOnlyAimTeleopLM1 overrides).
+    // Position the auto flywheel speed is worked out from.
     protected Pose speedPose() {
         return currentPose();
     }
@@ -199,15 +199,15 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         Pose pose = currentPose();
         telemetry.addLine();
         if (autoSpeed && pose == null) {
-            telemetry.addData("Flywheel speed", "MANUAL %d ticks/s (no position, so no auto speed)", flywheelTarget());
+            telemetry.addData("Flywheel speed", "MANUAL %d ticks/s (no position, so no auto speed)", cappedTarget());
         } else if (autoSpeed) {
             int trim = launcherTargetVelocity - LAUNCHER_DEFAULT_VELOCITY;
             telemetry.addData("Flywheel speed", "AUTO %d + trim %d = %d ticks/s  (near/far x%.2f)%s",
-                    FlywheelSpeedModel.velocityForDistance(distanceToCell), trim, flywheelTarget(),
+                    FlywheelSpeedModel.velocityForDistance(distanceToCell), trim, cappedTarget(),
                     FlywheelSpeedModel.nearFarMultiplier(distanceToCell),
                     FlywheelSpeedModel.tooClose(distanceToCell) ? "  (TOO CLOSE to score)" : "");
         } else {
-            telemetry.addData("Flywheel speed", "MANUAL %d ticks/s (gamepad 2 Y for auto)", flywheelTarget());
+            telemetry.addData("Flywheel speed", "MANUAL %d ticks/s (gamepad 2 Y for auto)", cappedTarget());
         }
         telemetry.addData("Auto-aim", aiming ? "TURNING" : (aligned ? "ALIGNED (stopped)" : "off (tap A)"));
         if (pose == null) {
@@ -252,7 +252,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
                 || Math.abs(gamepad1.right_stick_x) >= TURN_DEADBAND
                 || gamepad2.left_bumper || gamepad2.right_bumper;
         boolean trigger = gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
-        setBrakes(brakes.update(aligned, moving, trigger, System.nanoTime() / 1e9));
+        setBrakes(brakesDown(moving, trigger));
 
         // Ready to shoot: just aligned, not driven away or fired since, and the flywheel is at speed.
         if (aligned && !wasAligned) {
@@ -267,6 +267,11 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
             rumblePending = false;
         }
         super.mecanumDrive(forward, strafe, rotate);
+    }
+
+    // Should the brakes be down this loop? (TeleopLM3 has its own rules.)
+    protected boolean brakesDown(boolean moving, boolean trigger) {
+        return brakes.update(aligned, moving, trigger, System.nanoTime() / 1e9);
     }
 
     private void setBrakes(boolean down) {

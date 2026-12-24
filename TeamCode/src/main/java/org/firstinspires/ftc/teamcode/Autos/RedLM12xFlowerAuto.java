@@ -9,7 +9,7 @@ import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
  * from the alliance side flower (red wall, y ~46),
  * using the same flower steps as the top flower. Route and logic are in PedroAutoLM1.
  */
-@Autonomous(name = "RedLM12xFlowerAuto", group = "LM1", preselectTeleOp = "RedLimelightOnlyTeleop")
+@Autonomous(name = "RedLM12xFlowerAuto", group = "LM1", preselectTeleOp = "RedTeleopLM3")
 public class RedLM12xFlowerAuto extends PedroAutoLM1 {
     @Override
     protected FieldLM1.Alliance alliance() {

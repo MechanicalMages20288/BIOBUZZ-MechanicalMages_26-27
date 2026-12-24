@@ -34,7 +34,7 @@ public class BioBuzzStarterBotLeave extends OpMode {
     private final ElapsedTime moveTimer = new ElapsedTime();
     private final ElapsedTime autoTimer = new ElapsedTime();
 
-    // Tracks position with the Pinpoint and hands it to RedTeleopLM2 / BlueTeleopLM2.
+    // Tracks position with the Pinpoint and hands it to RedTeleopLM3 / BlueTeleopLM3.
     private AutoPoseTracker poseTracker;
 
     private DcMotor leftFrontDrive = null;
