@@ -41,6 +41,7 @@ import org.firstinspires.ftc.teamcode.Java.Shooter.LauncherVoltageComp;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /*
@@ -443,6 +444,8 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double FAR_SPEED_TRIM = 15; // extra ticks/s on the far cell shots only (fast mode)
     // The tags must point within this of where the odometry says the cell is, or they're ignored.
     public static double TAG_AGREE_DEG = 20, TAG_AGREE_IN = 12;
+    // Tags are still used for this long after they were last seen (seconds).
+    public static double TAG_REMEMBER_SECONDS = 4;
     // Turning by tags starts once the robot is this close to the shot spot and this slow.
     public static double SPOT_INCHES = 4, SPOT_SPEED = 8, SPOT_TIMEOUT = 0.8;
     // Same, right after backing out of the top flower: it backs out past the shot spot (so the
@@ -485,6 +488,40 @@ public abstract class PedroAutoLM1 extends OpMode {
     public static double FAST_FLOWER_EXTRA_WAIT_SECONDS = 0.5;
     public static double FAST_FLOWER_LOWER_SECONDS = 0.4; // FLOWER_LOWER_SECONDS in the other autos
 
+    // ---------- Getting unstuck (Red/Blue3TipGardenLastUnstuckLM3 only) ----------
+    // Stuck = supposed to be driving, but moved less than STUCK_INCHES and turned less than STUCK_DEG in
+    // STUCK_WINDOW_SECONDS (not checked in the first STUCK_MIN_SECONDS of a move).
+    public static double STUCK_INCHES = 0.4, STUCK_DEG = 2, STUCK_WINDOW_SECONDS = 0.3, STUCK_MIN_SECONDS = 0.5;
+    // Stopped this close to the end of a drive counts as there.
+    public static double STUCK_CLOSE_ENOUGH_IN = 3;
+    // Driving: back off this far, and this far sideways, for at most this long.
+    public static double STUCK_BACK_IN = 4, STUCK_SIDE_IN = 3, STUCK_ADJUST_SECONDS = 0.5;
+    // Flower: stopped more than FREE_SHORT_IN short of all the way in = stuck. Each try raises the servo
+    // FREE_SERVO_RAISE more, backs off a moment, then pushes in while turning left and right.
+    public static double FREE_SHORT_IN = 1, FREE_SERVO_RAISE = 0.08, FREE_BACK_SECONDS = 0.15, FREE_PUSH_SECONDS = 0.7;
+    public static double FREE_POWER = 0.45, FREE_WIGGLE_DEG = 7, FREE_WIGGLE_SECONDS = 0.15;
+    public static int FREE_TRIES = 2;
+
+    // ---------- Red/BlueNewThreeTip only ----------
+    // Seconds that must be left to start each part, or it's skipped for the push into the park zone.
+    // The garden one is up to its last ball leaving; the push comes after it if there's still time.
+    public static double NEW_GARDEN_SECONDS_NEEDED = 5;
+    // Preloads didn't tip: partner's balls + top flower into the far cell instead, then push the partner.
+    public static double NEW_RECOVER_SECONDS_NEEDED = 14, NEW_RECOVER_FLOWER_SECONDS_NEEDED = 5.5;
+    public static double[] NEW_START_TO_PARTNER_BEND = {28, 25}, NEW_PARTNER_TO_FAR_BEND = {26, 105};
+    // One curve from the 3rd tip spot onto the garden sweep line, facing the garden by this fraction of it.
+    public static double[] NEW_GARDEN_BEND = {36, 15}, NEW_GARDEN_LINE_UP = {22, 11.5, 180};
+    public static double NEW_GARDEN_TURN_DONE = 0.6;
+    // HIVE_CHECK_SECONDS in the other autos. Every tip is seconds old by the time it's checked.
+    public static double NEW_HIVE_CHECK_SECONDS = 0.45;
+    // Farther than this from the shot spot (something was in the way): "no tags" says nothing about the
+    // hive, so drive there once more before checking.
+    public static double NEW_CHECK_NEAR_IN = 8;
+    // From the far shot spot (PUSH_FROM_FAR_SECONDS_NEEDED in the other autos).
+    public static double NEW_PUSH_FROM_FAR_SECONDS_NEEDED = 4.3;
+    // This little time left: shoot as soon as it's roughly aimed, ready or not.
+    public static double NEW_LAST_CALL_SECONDS = 1.3, NEW_LAST_CALL_AIM_DEG = 6;
+
     private Follower follower;
     private Limelight3A limelight;
     private HiveCamera camera;
@@ -496,6 +533,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     private final ArrayDeque<double[]> trail = new ArrayDeque<>();
     private String shotNote = "none yet";
     private String finishNote = "";
+    private String stuckNote = ""; // where it got stuck (unstick autos)
     protected String routeNote = "watching preload cell tags";
     private DcMotorEx launcher;
     private LauncherVoltageComp launcherVoltage;
@@ -692,6 +730,9 @@ public abstract class PedroAutoLM1 extends OpMode {
         telemetry.addData("Step", "%d/%d  %s", Math.min(stepIndex + 1, steps.size()), steps.size(), stepName);
         telemetry.addData("Time", "%.1f s", autoTimer.seconds());
         telemetry.addData("Route", routeNote);
+        if (unstick()) {
+            telemetry.addData("Stuck", stuckNote.isEmpty() ? "never" : stuckNote);
+        }
         telemetry.addData("Pose", "x %.1f, y %.1f, heading %.0f deg", p.x(), p.y(), Math.toDegrees(p.heading()));
         telemetry.addData("Flywheel", "target %.0f, actual %.0f ticks/s", flywheelTarget, actual);
         telemetry.addData("Flywheel control", teleopWheel ? wheel.mode().toString() : control.status());
@@ -766,7 +807,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     // Tags seen lately, and they're this cell's (not the other cell's from before).
     private boolean tagsShow(Pose cell) {
         double[] r = robot();
-        if (!hive.usable(now(), TeleopLM3.REMEMBER_SECONDS)) {
+        if (!hive.usable(now(), TAG_REMEMBER_SECONDS)) {
             return false;
         }
         double fieldDirection = Math.atan2(cell.y() - r[1], cell.x() - r[0]);
@@ -965,6 +1006,46 @@ public abstract class PedroAutoLM1 extends OpMode {
     // true (Red/Blue3TipAutoLM3, Red/Blue3TipGardenLastLM3): the 3 tip route, see PARTNER_LINE_UP.
     protected boolean threeTip() {
         return false;
+    }
+
+    // true (Red/Blue3TipGardenLastUnstuckLM3): notice when the robot is stuck and get out of it.
+    protected boolean unstick() {
+        return false;
+    }
+
+    // true (Red/BlueNewThreeTip): the garden last route with more backup plans, see NEW_....
+    protected boolean newThreeTip() {
+        return false;
+    }
+
+    private double hiveCheckSeconds() {
+        return newThreeTip() ? NEW_HIVE_CHECK_SECONDS : HIVE_CHECK_SECONDS;
+    }
+
+    // At a hive check but not at its shot spot: go there and check again (once). True if it does.
+    private boolean goBackToSpot(Step check, Pose spot) {
+        if (!newThreeTip() || check.name.endsWith(" (again)") || follower.pose().distance(spot) <= NEW_CHECK_NEAR_IN) {
+            return false;
+        }
+        routeNote += String.format(" | %.1f s: not at the shot spot, trying again", autoTimer.seconds());
+        Drive drive = new Drive("Back to the shot spot", spot, null, false, null);
+        if (check instanceof CheckFarCellTags) {
+            addNext(drive, new CheckFarCellTags(check.name + " (again)", ((CheckFarCellTags) check).cell));
+        } else {
+            addNext(drive, new CheckThirdTipReady(check.name + " (again)"));
+        }
+        return true;
+    }
+
+    // The Limelight is connected but hasn't seen one hive tag all auto, not even while aiming the
+    // preloads: it's blocked or on the wrong pipeline, so "no tags" says nothing about the hive.
+    private boolean cameraBlind() {
+        return newThreeTip() && !hive.everSeen();
+    }
+
+    // Do this right after the current step.
+    private void addNext(Step... next) {
+        steps.addAll(stepIndex + 1, Arrays.asList(next));
     }
 
     // Red/Blue3TipGardenLastLM3: 2nd tip = side flower + top flower, 3rd tip = partner's balls + garden.
@@ -1200,11 +1281,14 @@ public abstract class PedroAutoLM1 extends OpMode {
         if (alreadyThere) {
             in.turnDoneAt = FAST_FLOWER_TURN_DONE;
         }
+        in.flower = intake;
         steps.add(in);
         // 2Tip autos: FLOWER_GRAB_EXTRA_IN deeper than the usual push. The back-out still ends at
         // the same spot (so the shot spot doesn't move).
         double push = FLOWER_SLOW_PUSH_IN + (intake == SIDE_FLOWER_INTAKE ? SIDE_FLOWER_GRAB_EXTRA_IN : FLOWER_GRAB_EXTRA_IN);
-        steps.add(new SlowPush("Slow push into " + label, push, FLOWER_SLOW_POWER, FLOWER_SLOW_TIMEOUT));
+        SlowPush slowPush = new SlowPush("Slow push into " + label, push, FLOWER_SLOW_POWER, FLOWER_SLOW_TIMEOUT);
+        slowPush.flower = intake;
+        steps.add(slowPush);
         // Jiggles the whole time it's in the flower (it used to wait first, then jiggle once).
         steps.add(new Jiggle("Jiggle in " + label, pose(intake).heading(),
                 FLOWER_JIGGLE_SECONDS + FLOWER_INTAKE_WAIT_SECONDS + (!fast() ? 0 : threeTip() && !gardenLast() && intake == SIDE_FLOWER_INTAKE
@@ -1214,6 +1298,8 @@ public abstract class PedroAutoLM1 extends OpMode {
         if (fast()) {
             backOut.endAfterIn = Math.max(FAST_BACK_OUT_IN, FLOWER_LIFT_AFTER_IN);
         }
+        backOut.flower = intake;
+        backOut.outOfFlower = true;
         steps.add(backOut);
         steps.add(new KeepIntaking());
     }
@@ -1245,6 +1331,10 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
             // Not straight: the straight line cuts the corner of the hive frame.
             addParkDirect(parkOnRight() ? START_TO_PARK_RIGHT_BEND : START_TO_PARK_LEFT_BEND);
+            return;
+        }
+        if (newThreeTip()) {
+            addRecoverRoute();
             return;
         }
         if (gardenLast()) {
@@ -1291,30 +1381,90 @@ public abstract class PedroAutoLM1 extends OpMode {
         steps.add(new Decide("Time check: partner's balls?", () -> {
             if (timeLeft() < PARTNER_BALLS_SECONDS_NEEDED) {
                 routeNote += String.format(" | %.1f s left: skipped the partner's balls", timeLeft());
-                addPushPartner();
+                if (newThreeTip()) {
+                    addPushPartner(point(FAR_TO_PUSH_BEND), point(FAR_TO_PUSH_BEND_2)); // around the partner
+                } else {
+                    addPushPartner();
+                }
                 return;
             }
-            Drive lineUp = new Drive("To the partner's balls", pose(PARTNER_LINE_UP), point(PARTNER_LINE_UP_BEND),
-                    true, null, LONG_DRIVE_TIMEOUT);
-            lineUp.turnDoneAt = PARTNER_TURN_DONE;
-            steps.add(lineUp);
-            steps.add(new Drive("Into the partner's balls", pose(PARTNER_INTAKE), null, true, null,
-                    PARTNER_INTAKE_TIMEOUT).speed(PARTNER_INTAKE_SPEED).endWhenStopped());
-            steps.add(new Wait("Intake partner's balls (wait)", PARTNER_INTAKE_WAIT_SECONDS, true));
-            steps.add(new KeepIntaking());
-            Drive back = new Drive("Back off the partner", pose(new double[]{PARTNER_LINE_UP[0] + 4,
-                    PARTNER_LINE_UP[1], PARTNER_LINE_UP[2]}), null, true, null);
-            back.endAfterIn = PARTNER_BACK_OFF_IN;
-            steps.add(back);
+            addPartnerIntake(PARTNER_LINE_UP_BEND);
             addDriveToPreloadSpot(point(PARTNER_TO_SPOT_BEND));
             // Picks addThirdTipRoute() (preload cell ready) or addFinishSecondTipRoute() (not ready).
             steps.add(new CheckThirdTipReady("Check the 3rd tip is ready"));
         }));
     }
 
+    // Take the partner's 4 preloads and back off, ready to turn.
+    private void addPartnerIntake(double[] bend) {
+        Drive lineUp = new Drive("To the partner's balls", pose(PARTNER_LINE_UP), point(bend),
+                true, null, LONG_DRIVE_TIMEOUT);
+        lineUp.turnDoneAt = PARTNER_TURN_DONE;
+        steps.add(lineUp);
+        steps.add(new Drive("Into the partner's balls", pose(PARTNER_INTAKE), null, true, null,
+                PARTNER_INTAKE_TIMEOUT).speed(PARTNER_INTAKE_SPEED).endWhenStopped());
+        steps.add(new Wait("Intake partner's balls (wait)", PARTNER_INTAKE_WAIT_SECONDS, true));
+        steps.add(new KeepIntaking());
+        Drive back = new Drive("Back off the partner", pose(new double[]{PARTNER_LINE_UP[0] + 4,
+                PARTNER_LINE_UP[1], PARTNER_LINE_UP[2]}), null, true, null);
+        back.endAfterIn = PARTNER_BACK_OFF_IN;
+        steps.add(back);
+    }
+
+    /*
+     * New three tip, preloads didn't tip the hive: the side flower's balls just went into the preload
+     * cell instead (1st tip). For the 2nd tip: partner's balls + far shot, top flower + far shot.
+     * Then push the partner in.
+     */
+    private void addRecoverRoute() {
+        steps.add(new Decide("Time check: still get the 2nd tip?", () -> {
+            if (timeLeft() < NEW_RECOVER_SECONDS_NEEDED) {
+                routeNote += String.format(" | %.1f s left: no 2nd tip", timeLeft());
+                addPushPartner();
+                return;
+            }
+            Pose farCell = cell(FINAL_SHOT_AUDIENCE_CELL);
+            addPartnerIntake(NEW_START_TO_PARTNER_BEND);
+            steps.add(new Drive("Partner to the far shot spot", firstFarPose(), point(NEW_PARTNER_TO_FAR_BEND),
+                    false, null, LONG_DRIVE_TIMEOUT));
+            steps.add(new TagShoot("Partner's balls shot (far cell)", farCell, firstFarPose()));
+            steps.add(new Decide("Time check: top flower?", () -> {
+                if (timeLeft() < NEW_RECOVER_FLOWER_SECONDS_NEEDED) {
+                    routeNote += String.format(" | %.1f s left: skipped the top flower", timeLeft());
+                    addParkFromFarSpot();
+                    return;
+                }
+                addFlowerGrab("top flower", topFlowerBackOut(), null, FLOWER_INTAKE, FLOWER_SHOT_BACK_UP_IN, 0);
+                steps.add(farSpotShot("Top flower shot (from the flower)", farCell));
+                steps.add(new Decide("Time check: push the partner?", this::addParkFromFarSpot));
+            }));
+        }));
+    }
+
+    // From the far shot spot: push the partner in, or only park ourselves if that takes too long.
+    private void addParkFromFarSpot() {
+        if (timeLeft() < (newThreeTip() ? NEW_PUSH_FROM_FAR_SECONDS_NEEDED : PUSH_FROM_FAR_SECONDS_NEEDED)) {
+            routeNote += String.format(" | %.1f s left: parking without the partner", timeLeft());
+            steps.add(new Drive("Park (above the partner)", pose(PARK_ABOVE_PARTNER), null, false, null).park());
+            return;
+        }
+        addPushPartner(point(FAR_TO_PUSH_BEND), point(FAR_TO_PUSH_BEND_2));
+    }
+
     // Preload cell is up: shoot the partner's balls, side flower, shoot again, push the partner in.
     private void addThirdTipRoute() {
         addPreloadSpotShot("Partner's balls shot (preload spot)");
+        if (newThreeTip()) {
+            steps.add(new Decide("Time check: garden?", () -> {
+                if (timeLeft() < NEW_GARDEN_SECONDS_NEEDED) {
+                    routeNote += String.format(" | %.1f s left: skipped the garden", timeLeft());
+                    addPushPartner();
+                } else {
+                    addGardenLast(true);
+                }
+            }));
+            return;
+        }
         if (gardenLast()) {
             addGardenLast(true);
             return;
@@ -1360,14 +1510,7 @@ public abstract class PedroAutoLM1 extends OpMode {
         around.bend2 = point(BACK_AROUND_BEND_2);
         steps.add(around.noseFirst());
         steps.add(new TagShoot("Finish the 2nd tip (far cell)", cell(FINAL_SHOT_AUDIENCE_CELL), spot));
-        steps.add(new Decide("Time check: push the partner?", () -> {
-            if (timeLeft() < PUSH_FROM_FAR_SECONDS_NEEDED) {
-                routeNote += String.format(" | %.1f s left: parking without the partner", timeLeft());
-                steps.add(new Drive("Park (above the partner)", pose(PARK_ABOVE_PARTNER), null, false, null).park());
-                return;
-            }
-            addPushPartner(point(FAR_TO_PUSH_BEND), point(FAR_TO_PUSH_BEND_2));
-        }));
+        steps.add(new Decide("Time check: push the partner?", this::addParkFromFarSpot));
     }
 
     // The 3rd tip spot, aimed at the preload cell.
@@ -1432,10 +1575,16 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     // fromBeside: coming from beside the garden (GARDEN_START), not from START.
     private void addGardenIntake(boolean fromBeside) {
-        steps.add(new Drive("Turn toward garden (clear of the wall)", pose(fromBeside ? GARDEN_START_TURN : GARDEN_TURN),
-                null, true, null).passThrough());
-        steps.add(new Drive("Drive to garden", pose(fromBeside ? GARDEN_START_APPROACH : GARDEN_APPROACH),
-                null, true, null).passThrough());
+        if (newThreeTip() && fromBeside) {
+            Drive curve = new Drive("Curve to the garden", pose(NEW_GARDEN_LINE_UP), point(NEW_GARDEN_BEND), true, null);
+            curve.turnDoneAt = NEW_GARDEN_TURN_DONE;
+            steps.add(curve.passThrough());
+        } else {
+            steps.add(new Drive("Turn toward garden (clear of the wall)", pose(fromBeside ? GARDEN_START_TURN : GARDEN_TURN),
+                    null, true, null).passThrough());
+            steps.add(new Drive("Drive to garden", pose(fromBeside ? GARDEN_START_APPROACH : GARDEN_APPROACH),
+                    null, true, null).passThrough());
+        }
         steps.add(new Drive("Up to the balls", pose(GARDEN_SLOW_START), null, true, null).passThrough()
                 .speed(fast() ? FAST_GARDEN_APPROACH_SPEED : GARDEN_APPROACH_SPEED));
         for (int i = 1; i <= INTAKE_PASSES; i++) {
@@ -1578,6 +1727,58 @@ public abstract class PedroAutoLM1 extends OpMode {
         double flowerPosition = Double.NaN; // NaN: nothing (left) to move
         Pose startedAt;
 
+        // Going into (or out of) this flower, red side intake point. null = just driving.
+        double[] flower = null;
+        boolean outOfFlower = false;
+        final StuckCheck stuck = new StuckCheck();
+        boolean retried = false; // this is already the second try at this drive
+
+        // Stuck: free it from the flower, or back off to the side and carry on from there.
+        private void getUnstuck() {
+            Pose p = follower.pose();
+            double left = p.distance(end);
+            double t = follower.following() ? follower.parametricCompletion() : 1;
+            double driven = p.distance(startedAt);
+            follower.hold(p);
+            if (left <= STUCK_CLOSE_ENOUGH_IN) {
+                return;
+            }
+            stuckNote += String.format(" | stuck at %.1f s: %s", autoTimer.seconds(), name);
+            if (flower != null) {
+                if (outOfFlower) {
+                    flowerPosition = Double.NaN; // FreeFlower lifts it once it's out
+                }
+                addNext(new FreeFlower(flower, outOfFlower, Math.max(1, endAfterIn - driven)));
+                return;
+            }
+            Adjust adjust = new Adjust(Math.atan2(end.y() - p.y(), end.x() - p.x()));
+            if (passThrough || retried) {
+                addNext(adjust); // on to the next path
+                return;
+            }
+            // The next step needs the robot there, so drive the rest of this path from where it is now.
+            // (Same curve, cut off at the part that's already done.)
+            Pose b = bend, b2 = bend2;
+            if (b2 != null) {
+                Pose mid = Pose.interpolate(b, b2, t);
+                b2 = Pose.interpolate(b2, end, t);
+                b = Pose.interpolate(mid, b2, t);
+            } else if (b != null) {
+                b = Pose.interpolate(b, end, t);
+            }
+            Drive again = new Drive(name + " (again)", end, b, runIntake, spinFor, timeout);
+            again.bend2 = b2;
+            again.retried = true;
+            again.isPark = isPark;
+            again.speed = speed;
+            again.endAfterIn = endAfterIn > 0 ? Math.max(1, endAfterIn - driven) : 0;
+            again.flowerAfterIn = Math.max(0, flowerAfterIn - driven);
+            again.flowerPosition = flowerPosition;
+            flowerPosition = Double.NaN;
+            adjust.isPark = isPark;
+            addNext(adjust, again);
+        }
+
         Drive flowerServoAfter(double inches, double position) {
             flowerAfterIn = inches;
             flowerPosition = position;
@@ -1619,6 +1820,7 @@ public abstract class PedroAutoLM1 extends OpMode {
             }
             timer.reset();
             stall.reset();
+            stuck.reset();
         }
 
         // Along the path, plus what's left of the start angle, plus how much of the end angle is due.
@@ -1642,6 +1844,10 @@ public abstract class PedroAutoLM1 extends OpMode {
         @Override
         boolean run() {
             boolean done = drive();
+            if (!done && unstick() && !endWhenStopped && stuck.stuck(timer.seconds())) {
+                getUnstuck();
+                done = true;
+            }
             if (!Double.isNaN(flowerPosition)
                     && (done || follower.pose().distance(startedAt) >= flowerAfterIn)) {
                 flowerServo.setPosition(flowerPosition);
@@ -1853,7 +2059,10 @@ public abstract class PedroAutoLM1 extends OpMode {
 
         double speed() {
             return cellSpeed(cell, aimStart >= 0 && tagsShow(cell)
-                    ? hive.tagDistance(robot()) : tagDistance(spot, cell));
+                    ? hive.tagDistance(robot())
+                    // Got stuck on the way: it shoots from where it is, not from the spot.
+                    : tagDistance(unstick() && aimStart >= 0 && follower.pose().distance(spot) > 2 * SPOT_INCHES
+                            ? follower.pose() : spot, cell));
         }
 
         @Override
@@ -1914,7 +2123,9 @@ public abstract class PedroAutoLM1 extends OpMode {
                     fire();
                 }
             }
-            if (!feeder.feeding() && now() - aimStart > FAST_READY_TIMEOUT) {
+            boolean lastCall = newThreeTip() && timeLeft() < NEW_LAST_CALL_SECONDS
+                    && Math.abs(Math.toDegrees(error)) <= NEW_LAST_CALL_AIM_DEG;
+            if (!feeder.feeding() && (lastCall || now() - aimStart > FAST_READY_TIMEOUT)) {
                 follower.hold(follower.pose());
                 fire();
             }
@@ -1959,7 +2170,126 @@ public abstract class PedroAutoLM1 extends OpMode {
         }
     }
 
+    // Like StallCheck, but turning counts as moving, and it looks at the whole last window every loop.
+    private class StuckCheck {
+        Pose from;
+        double since;
+
+        void reset() {
+            from = follower.pose();
+            since = 0;
+        }
+
+        boolean stuck(double t) {
+            Pose now = follower.pose();
+            if (now.distance(from) >= STUCK_INCHES
+                    || Math.abs(Math.toDegrees(wrap(now.heading() - from.heading()))) >= STUCK_DEG) {
+                from = now;
+                since = t;
+            }
+            return t >= STUCK_MIN_SECONDS && t - since >= STUCK_WINDOW_SECONDS;
+        }
+    }
+
+    // Stuck while driving: back off and a little to the side, away from what it ran into.
+    private class Adjust extends Step {
+        final double travel; // the way it was going (field angle)
+        final ElapsedTime timer = new ElapsedTime();
+        Pose target;
+
+        Adjust(double travel) {
+            super("Stuck: back off and adjust");
+            this.travel = travel;
+        }
+
+        @Override
+        void begin() {
+            Pose p = follower.pose();
+            double side = travel + Math.PI / 2;
+            // To the side that's nearer the middle of our lane (between the side wall and the hive).
+            double laneX = alliance() == FieldLM1.Alliance.RED ? 30 : FieldLM1.FIELD_SIZE - 30;
+            if (Math.cos(side) * (laneX - p.x()) < 0) {
+                side += Math.PI;
+            }
+            target = new Pose(p.x() - STUCK_BACK_IN * Math.cos(travel) + STUCK_SIDE_IN * Math.cos(side),
+                    p.y() - STUCK_BACK_IN * Math.sin(travel) + STUCK_SIDE_IN * Math.sin(side), p.heading());
+            follower.hold(target);
+            timer.reset();
+        }
+
+        @Override
+        boolean run() {
+            return follower.pose().distance(target) < 1 || timer.seconds() > STUCK_ADJUST_SECONDS;
+        }
+    }
+
+    // Stuck at a flower: raise the flower intake a bit and wiggle in (or out), then put it back.
+    private class FreeFlower extends Step {
+        final double[] flower;
+        final boolean out;
+        final double inches;
+        final double heading;
+        final ElapsedTime timer = new ElapsedTime();
+        Pose startedAt;
+        int attempt = 0;
+
+        // out: get out of the flower, `inches` back from here.
+        FreeFlower(double[] flower, boolean out, double inches) {
+            super("Stuck at the flower: wiggle " + (out ? "out" : "in"));
+            this.flower = flower;
+            this.out = out;
+            this.inches = inches;
+            heading = pose(flower).heading();
+        }
+
+        @Override
+        void begin() {
+            startedAt = follower.pose();
+            nextTry();
+        }
+
+        private void nextTry() {
+            attempt++;
+            timer.reset();
+            flowerServo.setPosition(flowerDownPosition(flower) + attempt * FREE_SERVO_RAISE);
+            servoMoveTimer.reset();
+        }
+
+        @Override
+        boolean run() {
+            intakePower = INTAKE_POWER;
+            double t = timer.seconds();
+            boolean done = out ? follower.pose().distance(startedAt) >= inches && t > FREE_BACK_SECONDS
+                    : flowerShort(flower) <= FREE_SHORT_IN;
+            if (done || t > FREE_BACK_SECONDS + FREE_PUSH_SECONDS) {
+                if (!done && attempt < FREE_TRIES) {
+                    nextTry();
+                    return false;
+                }
+                follower.hold(follower.pose());
+                flowerServo.setPosition(out ? BasicTeleopLM1.FLOWER_UP_POSITION : flowerDownPosition(flower));
+                servoMoveTimer.reset();
+                stuckNote += done ? " (freed)" : " (moved on)";
+                return true;
+            }
+            int side = (int) (t / FREE_WIGGLE_SECONDS) % 2 == 0 ? 1 : -1;
+            double goal = heading + side * Math.toRadians(FREE_WIGGLE_DEG);
+            double turn = Math.max(-0.4, Math.min(0.4, 3 * wrap(goal - follower.pose().heading())));
+            double way = (t < FREE_BACK_SECONDS) == out ? 1 : -1;
+            follower.manual(way * FREE_POWER, 0, turn);
+            return false;
+        }
+    }
+
+    // Inches left until the robot is all the way in this flower.
+    private double flowerShort(double[] intake) {
+        Pose in = pose(intake), p = follower.pose();
+        double push = FLOWER_SLOW_PUSH_IN + (intake == SIDE_FLOWER_INTAKE ? SIDE_FLOWER_GRAB_EXTRA_IN : FLOWER_GRAB_EXTRA_IN);
+        return push + (in.x() - p.x()) * Math.cos(in.heading()) + (in.y() - p.y()) * Math.sin(in.heading());
+    }
+
     private class SlowPush extends Step {
+        double[] flower = null; // the flower it pushes into (red side intake point), if any
         final StallCheck stall = new StallCheck();
         final double inches, power, timeout;
         final ElapsedTime timer = new ElapsedTime();
@@ -1987,6 +2317,11 @@ public abstract class PedroAutoLM1 extends OpMode {
             if (follower.pose().distance(startPose) >= inches || timer.seconds() > timeout
                     || stall.stalled(timer.seconds())) {
                 follower.hold(follower.pose());
+                if (unstick() && flower != null && !(steps.get(stepIndex - 1) instanceof FreeFlower) && flowerShort(flower) > FREE_SHORT_IN
+                        && follower.pose().distance(startPose) < inches) {
+                    stuckNote += String.format(" | stuck at %.1f s: %s", autoTimer.seconds(), name);
+                    addNext(new FreeFlower(flower, false, 0));
+                }
                 return true;
             }
             return false;
@@ -2175,6 +2510,11 @@ public abstract class PedroAutoLM1 extends OpMode {
                 addFarShotRoute(Math.max(0, SHOT_2_MIN_SPIN_UP_SECONDS - stepTimer.seconds()));
                 return true;
             }
+            if (cameraBlind()) {
+                routeNote = String.format("Limelight has seen no tags by %.1f s: no hive check, shooting", autoTimer.seconds());
+                addFarShotRoute(Math.max(0, SHOT_2_MIN_SPIN_UP_SECONDS - stepTimer.seconds()));
+                return true;
+            }
             tagStreak = farCellTagVisible() ? tagStreak + 1 : 0;
             if (tagStreak >= FarWallTagAutoLM1.TAG_CONFIRM_LOOPS) {
                 routeNote = String.format("far cell tags seen at %.1f s: tipped up, shooting", autoTimer.seconds());
@@ -2188,7 +2528,10 @@ public abstract class PedroAutoLM1 extends OpMode {
                     looking = true;
                     lookTimer.reset();
                 }
-            } else if (lookTimer.seconds() > HIVE_CHECK_SECONDS) {
+            } else if (lookTimer.seconds() > hiveCheckSeconds()) {
+                if (goBackToSpot(this, firstFarPose())) {
+                    return true;
+                }
                 routeNote = String.format("no far cell tags at %.1f s: not tipped, crossing the middle", autoTimer.seconds());
                 addCrossMiddleRoute();
                 return true;
@@ -2229,6 +2572,11 @@ public abstract class PedroAutoLM1 extends OpMode {
                 addThirdTipRoute();
                 return true;
             }
+            if (cameraBlind()) {
+                routeNote += String.format(" | no tags seen by %.1f s: shooting the 3rd tip", autoTimer.seconds());
+                addThirdTipRoute();
+                return true;
+            }
             tagStreak = preloadCellTagVisible() ? tagStreak + 1 : 0;
             if (tagStreak >= FarWallTagAutoLM1.TAG_CONFIRM_LOOPS) {
                 routeNote += String.format(" | 3rd tip ready at %.1f s", autoTimer.seconds());
@@ -2241,7 +2589,10 @@ public abstract class PedroAutoLM1 extends OpMode {
                     looking = true;
                     lookTimer.reset();
                 }
-            } else if (lookTimer.seconds() > HIVE_CHECK_SECONDS) {
+            } else if (lookTimer.seconds() > hiveCheckSeconds()) {
+                if (goBackToSpot(this, spot)) {
+                    return true;
+                }
                 routeNote += String.format(" | 3rd tip not ready at %.1f s: finishing the 2nd", autoTimer.seconds());
                 addFinishSecondTipRoute();
                 return true;

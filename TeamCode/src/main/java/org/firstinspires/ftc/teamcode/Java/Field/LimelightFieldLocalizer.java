@@ -88,7 +88,12 @@ public class LimelightFieldLocalizer {
     private int rejectedCount = 0;
 
     public LimelightFieldLocalizer(HardwareMap hardwareMap) {
-        limelight = hardwareMap.get(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME);
+        // tryGet: null instead of a crash if it isn't there (then there are just never any tags).
+        limelight = hardwareMap.tryGet(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME);
+        if (limelight == null) {
+            pipelineUploaded = false;
+            return;
+        }
         boolean uploaded = false;
         if (LimelightPositionLM1.UPLOAD_PIPELINE_AT_INIT) {
             uploaded = limelight.uploadPipeline(LimelightPositionLM1.PIPELINE_JSON, LimelightPositionLM1.APRILTAG_PIPELINE);
@@ -104,7 +109,7 @@ public class LimelightFieldLocalizer {
      * usable reading. Doesn't apply the motion/outlier filters: use for INIT, when still.
      */
     public Pose readPose() {
-        LLResult result = limelight.getLatestResult();
+        LLResult result = limelight == null ? null : limelight.getLatestResult();
         if (result == null || !result.isValid() || result.getBotposeTagCount() < 1) {
             lastTagCount = 0;
             return null;
@@ -232,7 +237,7 @@ public class LimelightFieldLocalizer {
     // ---------- Info for telemetry ----------
 
     public boolean isConnected() {
-        return limelight.isConnected();
+        return limelight != null && limelight.isConnected();
     }
 
     public boolean pipelineUploaded() {
@@ -279,7 +284,9 @@ public class LimelightFieldLocalizer {
     }
 
     public void stop() {
-        limelight.stop();
+        if (limelight != null) {
+            limelight.stop();
+        }
     }
 
     private static double wrap(double angle) {

@@ -7,6 +7,7 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.DcMotor;
 
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
+import org.firstinspires.ftc.teamcode.Java.Field.PoseStorage;
 import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelBrain;
 import org.firstinspires.ftc.teamcode.Java.Shooter.VolleyFeeder;
 
@@ -25,14 +26,21 @@ import java.util.List;
  *   A (tap)              DOES EVERYTHING: aims, spins up, brakes, shoots every ball, lifts the brakes.
  *                        Moving a stick stops it once it's shooting (the right stick any time), and so
  *                        does gamepad 2 B. It doesn't shoot if it can't lock on or never sees tags.
+ *                        LIMELIGHT NOT CONNECTED: it aims, picks the speed and shoots by odometry. It
+ *                        can't see which cell is up, so it takes the one on its half.
  *   RIGHT BUMPER (hold)  keep the shooter facing the hive while driving with the left stick
  * GAMEPAD 2
  *   RIGHT TRIGGER (hold) fire by hand (backup). It can be held early: it waits for the aim and the wheel, then feeds.
  *   One long rumble = locked and at speed. Two short ones = the lock-on ran out of time.
  *
- * FLYWHEEL SPEED: idles at IDLE_TPS. After A (or while RIGHT BUMPER is held), once tags are seen, it
- * goes to the speed for this distance and stays until the driver drives away. The speed is frozen
- * for a whole volley, so all balls get the same shot.
+ * POSITION: starts from where the auto ended (PoseStorage). Odometry carries it, and every good tag
+ * reading corrects it (OdometryAimTeleop).
+ *
+ * FLYWHEEL SPEED: always follows the distance to the hive, from the tags if they were seen lately and
+ * from odometry if not, so the wheel is already close when A is tapped. While just driving it's
+ * limited (CRUISE_ values). After A (or while RIGHT BUMPER is held), once tags are seen, it's the exact
+ * speed for this distance. The speed is frozen for a whole volley, so all balls get the same shot.
+ * Until the position is known (no auto ran, no tags or corner button yet) it idles at IDLE_TPS.
  *
  * If something is missing it falls back: no tags -> remembered hive spot -> odometry; no flywheel
  * encoder -> plain power; waiting for aim or speed always has a time limit.
@@ -40,11 +48,15 @@ import java.util.List;
 @Config
 public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
-    // Flywheel speed (ticks/s) whenever it isn't at a shot's target speed.
+    // Flywheel speed (ticks/s) while the robot doesn't know where it is.
     public static int IDLE_TPS = 1400;
+    // While just driving, the speed follows the distance but no closer than CRUISE_MIN_IN (the
+    // formula shoots up to full speed under ~30 in) and no faster than CRUISE_MAX_TPS (saves battery).
+    public static double CRUISE_MIN_IN = 32;
+    public static int CRUISE_MAX_TPS = 1600;
 
     // Aim with the remembered hive spot for this long after the tags were last seen (seconds).
-    public static double REMEMBER_SECONDS = 4;
+    public static double REMEMBER_SECONDS = 2;
     // Pictures taken while turning faster than this are blurry: skipped.
     public static double MAX_BLUR_DEG_S = 150;
 
@@ -55,36 +67,40 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     // It feeds for at least AUTO_MIN, then stops once no ball has hit the wheel for AUTO_QUIET, and
     // never feeds longer than AUTO_MAX (seconds).
     public static double AUTO_MIN_SECONDS = 1.5, AUTO_QUIET_SECONDS = 0.5, AUTO_MAX_SECONDS = 3;
+    // The Limelight counts as gone after being disconnected this long (seconds).
+    public static double LIMELIGHT_GONE_SECONDS = 0.5;
     // The robot must be driving slower than this before it starts (in/s).
     public static double AUTO_MAX_DRIVE_SPEED = 5;
 
     private static final double SPEED_WINDOW_SECONDS = 0.06; // driving speed is measured over this
 
-    private final FlywheelBrain wheel = new FlywheelBrain();
-    private final AimBrain aim = new AimBrain();
+    final FlywheelBrain wheel = new FlywheelBrain();
+    final AimBrain aim = new AimBrain();
     private HiveTracker hive = new HiveTracker();
     private HiveCamera camera;
 
     private boolean aimTapped = false;    // A was tapped and the driver hasn't driven away since
-    private boolean atShotSpeed = false;  // ...and the tags were seen
-    private boolean tappedWhileTracking = false;
-    private double tapTime = -10;
+    boolean atShotSpeed = false;  // ...and the tags were seen
+    private double limelightSeen = 0;     // last time it was connected
+    private boolean positionKnown = false; // from the auto, the tags or a corner button
+    boolean tappedWhileTracking = false;
+    double tapTime = -10;
     private boolean wasTimedOut = false;
-    private boolean brakesOn = false, brakesFired = false, brakesWereAligned = false;
+    boolean brakesOn = false, brakesFired = false, brakesWereAligned = false;
 
-    private boolean autoShot = false;     // A was tapped: shoot as soon as it's locked
-    private boolean autoFiring = false;   // ...and now it's shooting
+    boolean autoShot = false;     // A was tapped: shoot as soon as it's locked
+    boolean autoFiring = false;   // ...and now it's shooting
 
     // This volley.
     private boolean triggerWasHeld = false;
-    private final VolleyFeeder feeder = new VolleyFeeder();
+    final VolleyFeeder feeder = new VolleyFeeder();
     private double triggerTime, aimedTime;
     private String lastVolley = "none yet";
 
     @Override
     public void init() {
         super.init();
-        camera = new HiveCamera(hardwareMap.get(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME),
+        camera = new HiveCamera(hardwareMap.tryGet(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME),
                 alliance() == FieldLM1.Alliance.RED);
         // FlywheelBrain decides the motor power itself. The encoder still reads speed.
         launcher.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
@@ -92,17 +108,26 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
     @Override
     public void start() {
+        boolean fromAuto = PoseStorage.lastPose != null && PoseStorage.alliance == alliance();
         super.start();
+        positionKnown = fromAuto;
         hive = new HiveTracker(); // the Pinpoint may have reset its position during INIT
+    }
+
+    // Also called by the corner buttons.
+    @Override
+    protected void setRobotPose(Pose pose) {
+        super.setRobotPose(pose);
+        positionKnown = true;
     }
 
     // ---------- Where the hive is ----------
 
-    private double[] robot() {
+    double[] robot() {
         return rawPoseAt(now());
     }
 
-    private boolean hiveKnown() {
+    boolean hiveKnown() {
         return hive.usable(now(), REMEMBER_SECONDS);
     }
 
@@ -118,8 +143,12 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     protected void updatePose() {
         super.updatePose();
         readTags();
+        positionKnown |= everRelocalized();
+        if (limelightConnected()) {
+            limelightSeen = now();
+        }
 
-        boolean tracking = gamepad1.right_bumper;
+        boolean tracking = trackHeld();
         boolean driving = Math.abs(gamepad1.left_stick_x) > STICK_CANCEL
                 || Math.abs(gamepad1.left_stick_y) > STICK_CANCEL
                 || Math.abs(gamepad1.right_stick_x) > STICK_CANCEL;
@@ -127,10 +156,16 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
             aimTapped = false;
             atShotSpeed = false;
         }
-        if ((aimTapped || tracking) && !atShotSpeed && !feeder.feeding() && hive.usable(now(), AIM_MAX_AGE_SECONDS)) {
+        boolean canPickSpeed = hive.usable(now(), AIM_MAX_AGE_SECONDS) || (limelightGone() && positionKnown);
+        if ((aimTapped || tracking) && !atShotSpeed && !feeder.feeding() && canPickSpeed) {
             atShotSpeed = true;
             launcherAtSpeed = false; // that was for IDLE_TPS; launch() checks the new speed this loop
         }
+    }
+
+    // Nothing but odometry to go by.
+    private boolean limelightGone() {
+        return now() - limelightSeen > LIMELIGHT_GONE_SECONDS;
     }
 
     // ---------- Aim ----------
@@ -141,7 +176,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
             return; // a second tap doesn't interrupt the shot
         }
         autoShot = AUTO_SHOOT;
-        tappedWhileTracking = gamepad1.right_bumper; // A wins until the bumper is let go
+        tappedWhileTracking = trackHeld(); // A wins until the bumper is let go
         aimTapped = true;
         aiming = true;
         aligned = false;
@@ -158,12 +193,12 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         return wrap(hive.direction(r) + Math.PI + Math.toRadians(AIM_OFFSET_DEG) - r[2]);
     }
 
-    private double hitWindow() {
+    double hitWindow() {
         return hiveKnown() ? hive.hitWindow(robot()) : Math.toRadians(AimBrain.LOCK_DEG);
     }
 
     // How fast the hive's direction is changing because the robot is driving (rad/s).
-    private double directionRate() {
+    double directionRate() {
         if (!hiveKnown()) {
             return 0;
         }
@@ -181,10 +216,10 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
         boolean turning = Math.abs(driverTurn) > STICK_CANCEL;
         boolean moving = forward != 0 || strafe != 0 || turning || gamepad2.left_bumper || gamepad2.right_bumper;
-        if (!gamepad1.right_bumper) {
+        if (!trackHeld()) {
             tappedWhileTracking = false;
         }
-        if (gamepad1.right_bumper && !turning && !tappedWhileTracking) {
+        if (trackHeld() && !turning && !tappedWhileTracking) {
             aim.track(time);
         } else if (aim.state() == AimBrain.State.TRACKING) {
             aim.cancel();
@@ -219,7 +254,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
             autoShot = false;
             autoFiring = false;
         }
-        // The speed is only right once tags were seen (or it's the driver's manual speed).
+        // The speed is only right once tags were seen (or there's no Limelight, or it's manual speed).
         boolean speedKnown = atShotSpeed || !autoSpeed;
         if (autoShot && aim.locked() && speedKnown && driveSpeed() < AUTO_MAX_DRIVE_SPEED) {
             autoShot = false;
@@ -227,7 +262,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         }
     }
 
-    private double driveSpeed() {
+    double driveSpeed() {
         double[] r = robot(), before = rawPoseAt(now() - SPEED_WINDOW_SECONDS);
         return Math.hypot(r[0] - before[0], r[1] - before[1]) / SPEED_WINDOW_SECONDS;
     }
@@ -258,7 +293,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
     @Override
     protected boolean idling() {
-        return autoSpeed && !atShotSpeed;
+        return autoSpeed && !atShotSpeed && !positionKnown;
     }
 
     @Override
@@ -268,17 +303,36 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
     @Override
     protected String idleReason() {
-        return aimTapped ? "A TAPPED, NO TAGS YET" : "IDLE (tap A)";
+        return "POSITION NOT KNOWN YET (no auto, no tags)";
+    }
+
+    @Override
+    protected String speedSource() {
+        return (hiveKnown() ? "tags" : limelightGone() ? "ODOMETRY (NO LIMELIGHT)" : "ODOMETRY")
+                + (atShotSpeed ? ", SHOT SPEED" : "");
     }
 
     @Override
     protected double speedDistance(Pose current) {
-        return atShotSpeed && hive.everSeen() ? hive.tagDistance(robot()) : super.speedDistance(current);
+        boolean useTags = hiveKnown() || (atShotSpeed && hive.everSeen() && !limelightGone());
+        double distance = useTags ? hive.tagDistance(robot()) : odometryDistance(current);
+        return atShotSpeed ? distance : Math.max(CRUISE_MIN_IN, distance);
+    }
+
+    // To the middle of the cell's tags, like tagDistance(): the speeds were tuned with that.
+    private double odometryDistance(Pose from) {
+        Pose cell = chooseCell(from);
+        double out = cell.y() > FieldLM1.CENTER ? HiveTracker.OPENING_OUT_IN : -HiveTracker.OPENING_OUT_IN;
+        return Math.hypot(cell.x() - from.x(), cell.y() - out - from.y());
     }
 
     @Override
     protected int flywheelTarget() {
-        return feeder.feeding() ? feeder.target() : super.flywheelTarget();
+        if (feeder.feeding()) {
+            return feeder.target();
+        }
+        int target = super.flywheelTarget();
+        return autoSpeed && !atShotSpeed ? Math.min(CRUISE_MAX_TPS, target) : target;
     }
 
     // ---------- Shooting ----------
@@ -286,13 +340,10 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     @Override
     void launch() {
         double time = now();
-        if (autoFiring && feeder.feeding()) {
-            double fed = feeder.seconds(time);
-            if (fed > AUTO_MAX_SECONDS || (fed > AUTO_MIN_SECONDS && feeder.sinceHit(time) > AUTO_QUIET_SECONDS)) {
-                autoFiring = false; // empty
-            }
+        if (autoFiring && feeder.feeding() && volleyOver(time)) {
+            autoFiring = false; // empty
         }
-        firing = autoFiring || gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
+        firing = autoFiring || fireNow(time) || gamepad2.right_trigger > FIRE_TRIGGER_THRESHOLD;
         actual = launcher.getVelocity();
         launcherVoltage.update();
 
@@ -326,7 +377,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         feeder.update(wheel, actual, time);
 
         if (firing) {
-            transferPower = feeder.push() ? TRANSFER_FEED_POWER : 0;
+            transferPower = feedPower();
             intakePower = INTAKE_FIRE_POWER;
         } else if (gamepad2.b) {
             transferPower = TRANSFER_OUTTAKE_POWER;
@@ -336,6 +387,38 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
             transferPower = TRANSFER_HOLD_POWER;
         }
         transfer.setPower(transferPower);
+    }
+
+    // Run the transfer right now? (RapidFireTeleop never holds a ball back.)
+    boolean pushNow() {
+        return feeder.push();
+    }
+
+    double autoMinSeconds() {
+        return AUTO_MIN_SECONDS;
+    }
+
+    // ---------- Hooks for NewRapidFireTeleop ----------
+
+    // Transfer power while the trigger is held or A is shooting.
+    double feedPower() {
+        return pushNow() ? TRANSFER_FEED_POWER : 0;
+    }
+
+    // The robot looks empty (or it has fed for too long): stop the one-tap shot.
+    boolean volleyOver(double time) {
+        double fed = feeder.seconds(time);
+        return fed > AUTO_MAX_SECONDS || (fed > autoMinSeconds() && feeder.sinceHit(time) > AUTO_QUIET_SECONDS);
+    }
+
+    // The driver is holding the "keep facing the hive" button.
+    boolean trackHeld() {
+        return gamepad1.right_bumper;
+    }
+
+    // Another way to fire, besides A and gamepad 2's trigger.
+    boolean fireNow(double time) {
+        return false;
     }
 
     // The trigger is held: is it time for the first ball?
@@ -386,7 +469,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         packet.put("Brain speed RPM", wheel.speed() * 60 / 28);
         packet.put("Brain load %", 100 * wheel.load());
         packet.put("Brain ball hits", wheel.hits());
-        packet.put("Feeding (0/1)", feeder.push() ? 1 : 0);
+        packet.put("Feeding (0/1)", pushNow() ? 1 : 0);
         packet.put("Aim window deg", Math.toDegrees(hitWindow()));
     }
 }

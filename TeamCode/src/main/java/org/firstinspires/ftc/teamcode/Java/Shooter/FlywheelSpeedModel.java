@@ -163,6 +163,13 @@ public final class FlywheelSpeedModel {
         return NEAR_MULTIPLIER + t * (FAR_MULTIPLIER - NEAR_MULTIPLIER);
     }
 
+    // Seconds from the wheel to the cell (same model, not measured). Used to lead the aim while moving.
+    public static double flightSeconds(double distanceIn) {
+        double range = distanceIn - RANGE_OFFSET_IN;
+        double speed = exitSpeed(range);
+        return Double.isNaN(speed) ? 0.5 : range / (speed * Math.cos(Math.toRadians(LAUNCH_ANGLE_DEG)));
+    }
+
     // True if the ball can't reach the cell height from this close at the launch angle.
     public static boolean tooClose(double distanceIn) {
         return Double.isNaN(exitSpeed(distanceIn - RANGE_OFFSET_IN));

@@ -72,7 +72,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
     @Override
     public void init() {
         super.init(); // also starts the Limelight
-        limelight = hardwareMap.get(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME);
+        limelight = hardwareMap.tryGet(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME);
     }
 
     // Odometry (relocalized by the tags), then the direct tag measurement.
@@ -123,6 +123,11 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         return NO_TAG_IDLE_TPS;
     }
 
+    // What the auto speed's distance comes from, for telemetry.
+    protected String speedSource() {
+        return "tags";
+    }
+
     protected String idleReason() {
         return "NO TAGS";
     }
@@ -137,7 +142,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
      * Otherwise leaves the last one alone.
      */
     private void readCellTags() {
-        LLResult result = limelight.getLatestResult();
+        LLResult result = limelight == null ? null : limelight.getLatestResult();
         if (result == null || !result.isValid() || result.getStaleness() > MAX_STALENESS_MS) {
             return;
         }
@@ -200,7 +205,7 @@ public abstract class LimelightTagAimTeleop extends OdometryAimTeleop {
         telemetry.addData("Aiming by", tagsFresh() ? "TAGS"
                 : limelightConnected() ? "ODOMETRY (no hive tags in view)" : "ODOMETRY (LIMELIGHT NOT CONNECTED)");
         telemetry.addData("Speed from", idling() ? idleReason() + ", " + idleSpeed() + " ticks/s"
-                : autoSpeed ? "tags" : "manual");
+                : autoSpeed ? speedSource() : "manual");
         if (haveTag) {
             telemetry.addData("Tags", "%s, %d tag(s), %.2f s ago", cellName, tagCount, tagAge());
             telemetry.addData("Distance", "%.1f in (robot center to cell)", distanceIn);

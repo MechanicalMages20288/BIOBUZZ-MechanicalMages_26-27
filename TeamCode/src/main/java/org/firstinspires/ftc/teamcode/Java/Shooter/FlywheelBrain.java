@@ -210,6 +210,11 @@ public class FlywheelBrain {
         return speed + accel(speed, 1) * seconds;
     }
 
+    // The fastest it could spin at full power with the battery and friction it has now.
+    public double topSpeed() {
+        return FREE_SPEED * (volts / NOMINAL_VOLTS - load);
+    }
+
     // True for the one loop where a ball hit was noticed.
     public boolean hitNow() {
         return hitNow;

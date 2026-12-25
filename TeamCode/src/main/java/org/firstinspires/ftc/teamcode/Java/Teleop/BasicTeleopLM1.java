@@ -356,7 +356,7 @@ public class BasicTeleopLM1 extends OpMode {
 
         launch();
         countBalls();
-        telemetry.addData("Balls (predicted)", ballCounter.status());
+        showBalls();
 
         // Flower servo: gamepad 2 X toggles up / down.
         if (gamepad2.x && !xWasDown) {
@@ -392,7 +392,7 @@ public class BasicTeleopLM1 extends OpMode {
          * Gamepad 1 BACK resets position to (0, 0) and heading to 0 without recalibrating the IMU.
          */
         if (usePinpoint()) {
-            if (gamepad1.back) {
+            if (gamepad1.back && hasBackAndY()) {
                 pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, 0, 0, AngleUnit.DEGREES, 0));
             }
             pinpoint.update();
@@ -464,6 +464,11 @@ public class BasicTeleopLM1 extends OpMode {
         return true;
     }
 
+    // Gamepad 1 BACK (zero the position) and gamepad 2 Y (auto / manual speed). NewRapidFireTeleop has neither.
+    boolean hasBackAndY() {
+        return true;
+    }
+
     void mecanumDrive(double forward, double strafe, double rotate) {
         /*
          * Standard Mecanum Drive Kinematics:
@@ -502,7 +507,12 @@ public class BasicTeleopLM1 extends OpMode {
     double transferPower = 0;
 
     // Predicts how many balls are in the robot from motor current (see BallCounter).
-    private final BallCounter ballCounter = new BallCounter();
+    final BallCounter ballCounter = new BallCounter();
+
+    // The first line on the Driver Station.
+    void showBalls() {
+        telemetry.addData("Balls (predicted)", ballCounter.status());
+    }
 
     private void countBalls() {
         if (!BallCounter.ENABLED) {

@@ -28,7 +28,7 @@ public class HiveCamera {
     // Our hive's tags in the newest picture. Empty if there's no new picture or none are in it.
     public List<HiveTracker.Tag> newTags() {
         List<HiveTracker.Tag> tags = new ArrayList<>();
-        LLResult result = limelight.getLatestResult();
+        LLResult result = limelight == null ? null : limelight.getLatestResult();
         if (result == null || !result.isValid()
                 || result.getStaleness() > LimelightTagAimTeleop.MAX_STALENESS_MS) {
             return tags;

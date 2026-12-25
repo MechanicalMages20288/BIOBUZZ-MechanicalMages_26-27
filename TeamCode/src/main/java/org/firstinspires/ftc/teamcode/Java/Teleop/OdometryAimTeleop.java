@@ -100,6 +100,11 @@ public abstract class OdometryAimTeleop extends AimTeleopLM1 {
         }
     }
 
+    // The tags have set the position at least once.
+    protected boolean everRelocalized() {
+        return hasFix;
+    }
+
     private boolean freshFix() {
         return hasFix && sinceFix.seconds() <= 0.5;
     }

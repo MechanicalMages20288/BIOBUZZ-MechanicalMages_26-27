@@ -19,13 +19,11 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * GAMEPAD 1 (driver) EXTRA CONTROLS
  *   A            tap: auto-aim ON. The robot turns so its BACK faces your hive's active cell
  *                and holds it there. Moving any stick (or tapping A again) turns it OFF.
- *   X            tap: switch to the OTHER cell of your hive (override, e.g. after it tips).
- *                Tap again to go back to automatic.
  *   D-pad left   relocalize: robot pushed into your AUDIENCE-side corner (see FieldLM1).
  *   D-pad right  relocalize: robot pushed into your FAR-side corner.
  *
  * WHICH CELL: automatic by field half. Robot on the audience half (y < 72) aims at the
- * audience-side cell, on the far half at the far-side cell. X flips that choice.
+ * audience-side cell, on the far half at the far-side cell.
  *
  * STARTING POSITION: taken from the auto that just ran (PoseStorage). If no auto ran for this
  * alliance, it assumes the robot is at the auto start spot; use a corner button to fix it.
@@ -69,11 +67,10 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
     protected boolean aligned = false; // last tap of A finished lined up (shown on telemetry)
     private final ElapsedTime aimTimer = new ElapsedTime();
     private double aimStartErrorSign = 0; // which way the robot started turning (0 = not set yet)
-    private boolean flipTarget = false;
     protected Pose activeCell = null;
     protected double headingErrorRad = 0;
 
-    private boolean prevA, prevX, prevDpadLeft, prevDpadRight;
+    private boolean prevA, prevDpadLeft, prevDpadRight;
 
     // Auto flywheel speed from distance (gamepad 2 Y toggles it).
     protected boolean autoSpeed = true;
@@ -213,7 +210,7 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         if (pose == null) {
             telemetry.addData("Pose", "NO POSITION");
         } else {
-            telemetry.addData("Target cell", "%s%s", cellName(pose), flipTarget ? " (X override)" : "");
+            telemetry.addData("Target cell", cellName(pose));
             if (activeCell != null) {
                 telemetry.addData("Distance to cell", "%.1f in", pose.distance(activeCell));
             }
@@ -295,22 +292,18 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
             rumblePending = false;
             onAimTap();
         }
-        if (gamepad1.x && !prevX) {
-            flipTarget = !flipTarget;
-        }
         if (gamepad1.dpad_left && !prevDpadLeft) {
             setRobotPose(FieldLM1.audienceCornerPose(alliance()));
         }
         if (gamepad1.dpad_right && !prevDpadRight) {
             setRobotPose(FieldLM1.farCornerPose(alliance()));
         }
-        if (gamepad2.y && !prevY2) {
+        if (gamepad2.y && !prevY2 && hasBackAndY()) {
             autoSpeed = !autoSpeed;
         }
         prevY2 = gamepad2.y;
 
         prevA = gamepad1.a;
-        prevX = gamepad1.x;
         prevDpadLeft = gamepad1.dpad_left;
         prevDpadRight = gamepad1.dpad_right;
     }
@@ -384,20 +377,14 @@ public abstract class AimTeleopLM1 extends BasicTeleopLM1 {
         return Math.max(0, Math.min(LAUNCHER_MAX_VELOCITY, target));
     }
 
-    // Audience half (y < 72) -> audience-side cell, far half -> far-side cell; X flips it.
+    // Audience half (y < 72) -> audience-side cell, far half -> far-side cell.
     protected Pose chooseCell(Pose pose) {
         boolean audienceHalf = pose.y() < FieldLM1.CENTER;
-        if (flipTarget) {
-            audienceHalf = !audienceHalf;
-        }
         return audienceHalf ? FieldLM1.audienceCell(alliance()) : FieldLM1.farCell(alliance());
     }
 
     private String cellName(Pose pose) {
         boolean audienceHalf = pose.y() < FieldLM1.CENTER;
-        if (flipTarget) {
-            audienceHalf = !audienceHalf;
-        }
         return audienceHalf ? "audience-side cell" : "far-side cell";
     }
 

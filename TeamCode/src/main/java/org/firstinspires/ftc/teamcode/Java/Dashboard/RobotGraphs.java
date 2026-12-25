@@ -54,6 +54,9 @@ public class RobotGraphs {
     private double batteryV = Double.NaN;
     private double lowestBatteryV = Double.NaN;
 
+    // true = no current or battery readings this loop, so the loop is as fast as possible (while shooting).
+    public boolean skipReadings = false;
+
     private int turn = 0;
     private int nextOther = 0;
     private int readNowLoops = 0;
@@ -84,7 +87,7 @@ public class RobotGraphs {
         lastLoopNs = now;
 
         if (READ_CURRENT) {
-            if (!readNowUsed || readNowLoops++ % 3 == 0) {
+            if (!skipReadings && (!readNowUsed || readNowLoops++ % 3 == 0)) {
                 takeOneReading();
             }
             readNowUsed = false;

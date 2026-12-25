@@ -159,6 +159,11 @@ public class BallCounter {
         }
     }
 
+    // Every ball was seen leaving.
+    public void setEmpty() {
+        balls = 0;
+    }
+
     public int balls() {
         return balls;
     }
