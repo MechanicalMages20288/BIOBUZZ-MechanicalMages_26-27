@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 
 import org.firstinspires.ftc.teamcode.Java.Field.FieldLM1;
 import org.firstinspires.ftc.teamcode.Java.Field.PoseStorage;
-import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelBrain;
+import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelController;
 import org.firstinspires.ftc.teamcode.Java.Shooter.VolleyFeeder;
 
 import java.util.List;
@@ -16,10 +16,10 @@ import java.util.List;
 /*
  * The LM3 teleops (RedTeleopLM3 / BlueTeleopLM3).
  * The thinking is in classes with no hardware in them (so they can be simulated):
- *   HiveTracker    where the hive opening is, from the tags, remembered while they're hidden
- *   AimBrain       turning to it, tracking it while driving, re-aiming after a bump
- *   FlywheelBrain  the flywheel motor power, and noticing each ball
- *   VolleyFeeder   when to push each ball in
+ *   HiveTracker         where the hive opening is, from the tags, remembered while they're hidden
+ *   AimController       turning to it, tracking it while driving, re-aiming after a bump
+ *   FlywheelController  the flywheel motor power, and noticing each ball
+ *   VolleyFeeder        when to push each ball in
  * This class connects them to the robot and decides when to feed.
  *
  * GAMEPAD 1
@@ -74,8 +74,8 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
     private static final double SPEED_WINDOW_SECONDS = 0.06; // driving speed is measured over this
 
-    final FlywheelBrain wheel = new FlywheelBrain();
-    final AimBrain aim = new AimBrain();
+    final FlywheelController wheel = new FlywheelController();
+    final AimController aim = new AimController();
     private HiveTracker hive = new HiveTracker();
     private HiveCamera camera;
 
@@ -102,7 +102,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         super.init();
         camera = new HiveCamera(hardwareMap.tryGet(Limelight3A.class, LimelightPositionLM1.LIMELIGHT_NAME),
                 alliance() == FieldLM1.Alliance.RED);
-        // FlywheelBrain decides the motor power itself. The encoder still reads speed.
+        // FlywheelController decides the motor power itself. The encoder still reads speed.
         launcher.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
@@ -194,7 +194,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     }
 
     double hitWindow() {
-        return hiveKnown() ? hive.hitWindow(robot()) : Math.toRadians(AimBrain.LOCK_DEG);
+        return hiveKnown() ? hive.hitWindow(robot()) : Math.toRadians(AimController.LOCK_DEG);
     }
 
     // How fast the hive's direction is changing because the robot is driving (rad/s).
@@ -221,7 +221,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         }
         if (trackHeld() && !turning && !tappedWhileTracking) {
             aim.track(time);
-        } else if (aim.state() == AimBrain.State.TRACKING) {
+        } else if (aim.state() == AimController.State.TRACKING) {
             aim.cancel();
         } else if (aim.active() && turning && time - tapTime > CANCEL_GRACE_SECONDS) {
             aim.cancel();
@@ -235,7 +235,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
         aiming = aim.active();
         aligned = aim.locked();
 
-        boolean timedOut = aim.state() == AimBrain.State.TIMED_OUT;
+        boolean timedOut = aim.state() == AimController.State.TIMED_OUT;
         if (timedOut && !wasTimedOut) {
             gamepad2.rumbleBlips(2);
         }
@@ -249,7 +249,7 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
 
     // Starts the shot once A has locked on, and drops it if the driver takes over or the lock failed.
     private void updateAutoShot(boolean moving) {
-        boolean lost = !aim.locked() && aim.state() != AimBrain.State.TURNING;
+        boolean lost = !aim.locked() && aim.state() != AimController.State.TURNING;
         if (lost || gamepad2.b || (autoFiring && moving)) {
             autoShot = false;
             autoFiring = false;
@@ -424,8 +424,8 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     // The trigger is held: is it time for the first ball?
     private boolean readyToFeed(double time, int target) {
         if (Double.isNaN(aimedTime)) {
-            boolean stillAiming = aim.state() == AimBrain.State.TURNING
-                    || (aim.state() == AimBrain.State.TRACKING && Math.abs(headingErrorRad) > hitWindow());
+            boolean stillAiming = aim.state() == AimController.State.TURNING
+                    || (aim.state() == AimController.State.TRACKING && Math.abs(headingErrorRad) > hitWindow());
             if (stillAiming && time - triggerTime < AIM_MAX_WAIT) {
                 return false;
             }
@@ -465,10 +465,10 @@ public abstract class TeleopLM3 extends LimelightTagAimTeleop {
     protected void addGraphs(TelemetryPacket packet) {
         super.addGraphs(packet);
         packet.put("Flywheel Power % (est)", 100 * wheel.power());
-        packet.put("Brain mode (0 off 1 boost 2 hold 3 brake 4 no encoder)", wheel.mode().ordinal());
-        packet.put("Brain speed RPM", wheel.speed() * 60 / 28);
-        packet.put("Brain load %", 100 * wheel.load());
-        packet.put("Brain ball hits", wheel.hits());
+        packet.put("Flywheel mode (0 off 1 boost 2 hold 3 brake 4 no encoder)", wheel.mode().ordinal());
+        packet.put("Flywheel speed RPM", wheel.speed() * 60 / 28);
+        packet.put("Flywheel load %", 100 * wheel.load());
+        packet.put("Flywheel ball hits", wheel.hits());
         packet.put("Feeding (0/1)", pushNow() ? 1 : 0);
         packet.put("Aim window deg", Math.toDegrees(hitWindow()));
     }

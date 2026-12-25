@@ -24,7 +24,7 @@ public class VolleyFeeder {
     private double startTime, holdTime, lastHitTime, lowest;
 
     // waited = seconds since the robot was aimed and the shot was asked for.
-    public static boolean wheelReady(FlywheelBrain wheel, double target, double waited) {
+    public static boolean wheelReady(FlywheelController wheel, double target, double waited) {
         double over = wheel.speed() - target;
         return (over >= -START_BELOW_TPS && over <= START_ABOVE_TPS) || waited > START_MAX_WAIT;
     }
@@ -45,7 +45,7 @@ public class VolleyFeeder {
     }
 
     // Call every loop while feeding, after wheel.update().
-    public void update(FlywheelBrain wheel, double measured, double now) {
+    public void update(FlywheelController wheel, double measured, double now) {
         if (!feeding) {
             return;
         }

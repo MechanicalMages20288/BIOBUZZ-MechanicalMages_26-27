@@ -9,7 +9,7 @@ import org.firstinspires.ftc.teamcode.Java.Shooter.RapidFireBoost;
  * RAPID FIRE teleop (RedRapidFire / BlueRapidFire). Same controls and features as TeleopLM3, except:
  *   - The transfer runs at full power for the whole volley. It never waits between balls.
  *   - The wheel starts a little fast, and learns how much from every volley (RapidFireBoost).
- * As in LM3, the flywheel motor is at full power through the whole volley (FlywheelBrain.FEED_FULL_UNTIL).
+ * As in LM3, the flywheel motor is at full power through the whole volley (FlywheelController.FEED_FULL_UNTIL).
  * If the balls slow the wheel more than full power can win back between them, the last ones still
  * land short: the telemetry line "Rapid fire" shows it. Then use TeleopLM3, which waits.
  */

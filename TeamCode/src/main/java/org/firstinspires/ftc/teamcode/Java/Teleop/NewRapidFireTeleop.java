@@ -177,7 +177,7 @@ public abstract class NewRapidFireTeleop extends TeleopLM3 {
     @Override
     protected double aimError(Pose pose) {
         double error = super.aimError(pose);
-        if (aim.state() != AimBrain.State.TRACKING) {
+        if (aim.state() != AimController.State.TRACKING) {
             return error; // A stops the robot first
         }
         // Direction to the hive, back from the error (see TeleopLM3.aimError).
@@ -202,7 +202,7 @@ public abstract class NewRapidFireTeleop extends TeleopLM3 {
     @Override
     void mecanumDrive(double forward, double strafe, double rotate) {
         double drive = Math.abs(forward) + Math.abs(strafe), room = 1 - Math.min(1, Math.abs(rotate));
-        if (aim.state() == AimBrain.State.TRACKING && drive > room) {
+        if (aim.state() == AimController.State.TRACKING && drive > room) {
             forward *= room / drive;
             strafe *= room / drive;
         }
@@ -246,7 +246,7 @@ public abstract class NewRapidFireTeleop extends TeleopLM3 {
         boolean sliding = driveSpeed() > PUSHED_SPEED && time - lastStick > ROLL_SECONDS;
         boolean knocked = aim.locked() && offAim();
         // About to give up on lining up, and still off.
-        boolean cantTurn = aim.state() == AimBrain.State.TURNING && offAim()
+        boolean cantTurn = aim.state() == AimController.State.TURNING && offAim()
                 && time - tapTime > LockOnAim.TIMEOUT_SECONDS - 0.15;
         if (!(autoShot || autoFiring) || shootHeld() || !(sliding || knocked || cantTurn)) {
             shovedSince = Double.NaN;
@@ -327,7 +327,7 @@ public abstract class NewRapidFireTeleop extends TeleopLM3 {
 
     // What's still wrong, or "" when a ball fed now should score.
     private String notReady() {
-        if (aim.state() != AimBrain.State.TRACKING) {
+        if (aim.state() != AimController.State.TRACKING) {
             return "not aiming (let go of the right stick)";
         }
         if (autoSpeed && !atShotSpeed) {

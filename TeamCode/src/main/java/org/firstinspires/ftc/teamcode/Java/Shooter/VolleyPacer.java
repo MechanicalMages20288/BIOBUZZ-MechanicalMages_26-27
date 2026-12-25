@@ -86,7 +86,7 @@ public class VolleyPacer {
         }
     }
 
-    // Transfer power right now. wheelSpeed = best guess of the real speed (FlywheelBrain.speed()).
+    // Transfer power right now. wheelSpeed = best guess of the real speed (FlywheelController.speed()).
     public double power(double target, double wheelSpeed) {
         double over = (target - wheelSpeed - SLOW_FROM) / (SLOW_TO - SLOW_FROM);
         return Math.max(MIN_PACE, Math.min(MAX_PACE, pace() * headroomScale)) * (1 - (1 - SLOWEST) * Math.max(0, Math.min(1, over)));

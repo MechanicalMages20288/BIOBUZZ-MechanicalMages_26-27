@@ -31,9 +31,9 @@ import org.firstinspires.ftc.teamcode.Java.Teleop.OdometryAimTeleop;
 import org.firstinspires.ftc.teamcode.Java.Teleop.LockOnAim;
 import org.firstinspires.ftc.teamcode.Java.Teleop.HiveTracker;
 import org.firstinspires.ftc.teamcode.Java.Teleop.HiveCamera;
-import org.firstinspires.ftc.teamcode.Java.Teleop.AimBrain;
+import org.firstinspires.ftc.teamcode.Java.Teleop.AimController;
 import org.firstinspires.ftc.teamcode.Java.Shooter.VolleyFeeder;
-import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelBrain;
+import org.firstinspires.ftc.teamcode.Java.Shooter.FlywheelController;
 import org.firstinspires.ftc.teamcode.Java.Teleop.BasicTeleopLM1;
 import org.firstinspires.ftc.teamcode.Java.Teleop.LimelightPositionLM1;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -436,7 +436,7 @@ public abstract class PedroAutoLM1 extends OpMode {
 
     // ---------- Fast mode (2Tip, HiveCheck2xFlower and LM12xFlower autos) ----------
     // true: every shot after the preloads works like the LM3 teleop (tag aim, speed from the tag
-    // distance, FlywheelBrain, VolleyFeeder), and the waits below are shorter. false = the old way.
+    // distance, FlywheelController, VolleyFeeder), and the waits below are shorter. false = the old way.
     // The preload shot never changes.
     public static boolean FAST_MODE = true;
     // Added to the teleop's speed for these shots only (ticks/s). Raise it if they land short.
@@ -526,8 +526,8 @@ public abstract class PedroAutoLM1 extends OpMode {
     private Limelight3A limelight;
     private HiveCamera camera;
     private final HiveTracker hive = new HiveTracker();
-    private final AimBrain aim = new AimBrain();
-    private final FlywheelBrain wheel = new FlywheelBrain();
+    private final AimController aim = new AimController();
+    private final FlywheelController wheel = new FlywheelController();
     private final VolleyFeeder feeder = new VolleyFeeder();
     // Where the robot was: {time, x, y, heading}, oldest first (a picture is a little old when it arrives).
     private final ArrayDeque<double[]> trail = new ArrayDeque<>();
@@ -2041,7 +2041,7 @@ public abstract class PedroAutoLM1 extends OpMode {
     }
 
     /*
-     * A shot done like the LM3 teleop: hold the spot while facing the cell, then AimBrain turns by
+     * A shot done like the LM3 teleop: hold the spot while facing the cell, then AimController turns by
      * the tags (odometry if they aren't seen), the speed comes from the tag distance, and
      * VolleyFeeder feeds. Ends when the balls are out.
      */
@@ -2108,7 +2108,7 @@ public abstract class PedroAutoLM1 extends OpMode {
                 }
                 return false;
             }
-            double window = tagsShow(cell) ? hive.hitWindow(robot()) : Math.toRadians(AimBrain.LOCK_DEG);
+            double window = tagsShow(cell) ? hive.hitWindow(robot()) : Math.toRadians(AimController.LOCK_DEG);
             boolean wasActive = aim.active();
             double turn = aim.update(error, follower.velocity().omega, 0, window, LockOnAim.SETTLE_SECONDS, true, now());
             if (aim.active()) {

@@ -22,7 +22,7 @@ import java.util.ArrayDeque;
  * Speeds are ticks/s, power is -1 to 1.
  */
 @Config
-public class FlywheelBrain {
+public class FlywheelController {
 
     // Wheel model: speed at full power on a 12.8 V battery, and how slowly it gets there (seconds).
     public static double FREE_SPEED = 2439;

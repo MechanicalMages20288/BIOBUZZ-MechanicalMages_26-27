@@ -14,7 +14,7 @@ import com.acmerobotics.dashboard.config.Config;
  * Angles are radians, counterclockwise-positive.
  */
 @Config
-public class AimBrain {
+public class AimController {
 
     public static double LEAD_SECONDS = 0.08;
     public static double RATE_FEEDFORWARD = 0.12; // turn power per rad/s, to keep up while driving
